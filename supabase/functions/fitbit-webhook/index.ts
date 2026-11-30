@@ -20,7 +20,8 @@ const FITBIT_VERIFY_CODE = Deno.env.get('FITBIT_VERIFY_CODE') ?? '';
 
 async function verifyFitbitSignature(req: Request, rawBody: ArrayBuffer): Promise<boolean> {
   const sig = req.headers.get('X-Fitbit-Signature') ?? '';
-  const secret = Deno.env.get('FITBIT_CLIENT_SECRET')!;
+  const secret = Deno.env.get('FITBIT_CLIENT_SECRET');
+  if (!secret || !sig) return false;
   const key = await crypto.subtle.importKey(
     'raw',
     new TextEncoder().encode(secret + '&'),
@@ -80,7 +81,7 @@ serve(async (req) => {
   if (req.method === 'GET') {
     const url = new URL(req.url);
     const verify = url.searchParams.get('verify');
-    if (verify === FITBIT_VERIFY_CODE) {
+    if (FITBIT_VERIFY_CODE && verify === FITBIT_VERIFY_CODE) {
       return new Response(null, { status: 204 });
     }
     return new Response(null, { status: 404 });
@@ -103,9 +104,11 @@ serve(async (req) => {
     return new Response('Bad JSON', { status: 400 });
   }
 
+  if (!Array.isArray(notifications)) return new Response('Expected a list', { status: 400 });
+
   // Fitbit sends an array of change notifications
   for (const note of notifications) {
-    if (note.collectionType !== 'activities') continue;
+    if (note?.collectionType !== 'activities' || typeof note.ownerId !== 'string') continue;
 
     const fitbitUserId = note.ownerId;
     const { data: conn } = await supabase

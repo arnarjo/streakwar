@@ -1,6 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { differenceInDays, parseISO, isAfter, isBefore } from 'date-fns';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { differenceInCalendarDays, parseISO } from 'date-fns';
 import type { FitnessChallenge } from '../types/database';
 import { SCORING_MODE_LABELS } from '../types/database';
 import { C, F } from '../theme';
@@ -12,166 +12,70 @@ type Props = {
 };
 
 export default function ChallengeCard({ challenge, onPress, compact }: Props) {
-  const now = new Date();
+  const today = new Date();
   const start = parseISO(challenge.start_date);
   const end = parseISO(challenge.end_date);
-
-  const isActive = isAfter(now, start) && isBefore(now, end);
-  const isUpcoming = isBefore(now, start);
-  const daysLeft = differenceInDays(end, now);
-  const totalDays = differenceInDays(end, start);
-  const daysElapsed = differenceInDays(now, start);
-  const progress = isActive ? Math.min(1, Math.max(0, daysElapsed / totalDays)) : isUpcoming ? 0 : 1;
-
-  const statusLabel = isUpcoming
-    ? `Starts in ${differenceInDays(start, now)}d`
-    : isActive
-    ? daysLeft <= 1 ? 'Last day!' : `${daysLeft} days left`
-    : 'Ended';
-  const statusColor = isUpcoming ? C.muted : isActive ? (daysLeft <= 3 ? C.error : C.success) : C.muted;
-
-  const scoringLabels = (challenge.scoring_modes ?? [])
-    .slice(0, 2)
-    .map(m => (SCORING_MODE_LABELS[m] ?? m)?.split(' ')[0] ?? '')
-    .filter(Boolean)
-    .join(' · ');
-
-  const iconEmoji = scoringLabels.includes('Steps') ? '👟' : scoringLabels.includes('Calor') ? '🔥' : scoringLabels.includes('Dist') ? '📍' : '🏆';
-
-  if (compact) {
-    return (
-      <TouchableOpacity style={s.compactRow} onPress={onPress} activeOpacity={0.8} accessibilityLabel={`Challenge: ${challenge.name}`} accessibilityRole="button">
-        <View style={s.compactIcon}>
-          <Text style={{ fontSize: 18 }}>{iconEmoji}</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.compactName} numberOfLines={1}>{challenge.name}</Text>
-          <Text style={s.compactSub} numberOfLines={1}>
-            {challenge.my_score != null ? `${challenge.my_score} pts` : scoringLabels || 'Challenge'}
-          </Text>
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          {challenge.my_rank != null && (
-            <Text style={s.compactRank}>#{challenge.my_rank}</Text>
-          )}
-          <View style={[s.statusBadge, { borderColor: statusColor + '40', backgroundColor: statusColor + '15' }]}>
-            <Text style={[s.statusText, { color: statusColor }]}>{statusLabel}</Text>
-          </View>
-        </View>
-      </TouchableOpacity>
-    );
+  const daysToStart = differenceInCalendarDays(start, today);
+  const daysLeft = differenceInCalendarDays(end, today) + 1;
+  const ended = challenge.status === 'completed' || daysLeft <= 0;
+  const active = !ended && daysToStart <= 0;
+  let statusLabel = 'Ended';
+  if (!ended) {
+    statusLabel = !active
+      ? daysToStart === 1 ? 'Starts tomorrow' : `Starts in ${daysToStart} days`
+      : daysLeft === 1 ? 'Last day' : `${daysLeft} days left`;
   }
+  const statusColor = active ? (daysLeft <= 1 ? C.primary : C.success) : C.muted;
+
+  const scoring = (challenge.scoring_modes ?? []).slice(0, 2).map(mode => {
+    const label = SCORING_MODE_LABELS[mode] ?? mode;
+    return label.slice(label.indexOf(' ') + 1);
+  }).join(' · ');
+  const participantCount = challenge.participant_count;
+  const players = participantCount == null ? '' : challenge.max_participants != null
+    ? `${participantCount}/${challenge.max_participants} players`
+    : `${participantCount} ${participantCount === 1 ? 'player' : 'players'}`;
+  const score = challenge.my_score == null ? '' : `${challenge.my_score.toLocaleString('en-US')} pts`;
+  const rank = challenge.my_rank == null ? '' : `#${challenge.my_rank}`;
+  const details = challenge.cooperative_goal_days
+    ? `Together · ${challenge.cooperative_goal_days} active days each`
+    : [scoring, score, rank].filter(Boolean).join(' · ');
+  const totalDays = differenceInCalendarDays(end, start) + 1;
+  const progress = `${Math.max(0, Math.min(100, ((totalDays - daysLeft) / Math.max(1, totalDays)) * 100))}%` as const;
 
   return (
-    <TouchableOpacity style={s.card} onPress={onPress} activeOpacity={0.8} accessibilityLabel={`Challenge: ${challenge.name}`} accessibilityRole="button">
-      {/* Top row */}
+    <TouchableOpacity
+      style={[s.card, compact && s.compact]}
+      onPress={onPress}
+      activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityLabel={[challenge.name, statusLabel, details].filter(Boolean).join('. ')}
+    >
       <View style={s.topRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={s.name} numberOfLines={1}>{challenge.name}</Text>
-          <Text style={s.scoring}>{scoringLabels}</Text>
-          {challenge.participant_count !== undefined && (
-            <Text style={s.participantBadge}>
-              👥 {challenge.participant_count}{challenge.max_participants ? `/${challenge.max_participants}` : ''}
-            </Text>
-          )}
+        <View style={s.heading}>
+          <Text style={s.name} numberOfLines={2}>{challenge.name}</Text>
+          {!!details && <Text style={s.details}>{details}</Text>}
         </View>
-        <View style={[s.statusBadge, { borderColor: statusColor + '40', backgroundColor: statusColor + '15' }]}>
-          <Text style={[s.statusText, { color: statusColor }]}>{statusLabel}</Text>
-        </View>
+        <Text style={[s.status, { color: statusColor }]}>{statusLabel}</Text>
       </View>
-
-      {/* Progress bar */}
-      {isActive && (
-        <View style={s.progressTrack}>
-          <View style={[s.progressFill, { width: `${progress * 100}%` as any }]} />
+      {!compact && active && (
+        <View style={s.progressTrack} accessibilityElementsHidden importantForAccessibility="no">
+          <View style={[s.progressFill, { width: progress }]} />
         </View>
       )}
-
-      {/* Bottom row */}
-      <View style={s.bottomRow}>
-        {challenge.my_rank != null && (
-          <View style={s.rankHero}>
-            <Text style={s.rankHeroText}>#{challenge.my_rank}</Text>
-            {challenge.my_score != null && (
-              <Text style={s.rankHeroScore}>{challenge.my_score} pts</Text>
-            )}
-          </View>
-        )}
-        <View style={{ flex: 1 }} />
-        {challenge.is_public && (
-          <View style={s.publicBadge}>
-            <Text style={s.publicText}>Public</Text>
-          </View>
-        )}
-      </View>
+      {!compact && !!players && <Text style={s.details}>{players}</Text>}
     </TouchableOpacity>
   );
 }
 
 const s = StyleSheet.create({
-  card: {
-    backgroundColor: C.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.border,
-    padding: 16,
-    marginBottom: 10,
-    gap: 12,
-  },
-  topRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  name: { fontSize: 16, fontWeight: '700', fontFamily: F.bold, color: C.text, marginBottom: 2 },
-  scoring: { fontSize: 12, color: C.muted },
-  participantBadge: { fontSize: 11, color: C.muted, marginTop: 2, fontWeight: '600', fontFamily: F.medium },
-  statusBadge: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    alignSelf: 'flex-start',
-  },
-  statusText: { fontSize: 11, fontWeight: '700', fontFamily: F.bold },
-  progressTrack: {
-    height: 5,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: C.primary,
-    borderRadius: 3,
-  },
-  bottomRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rankHero: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  rankHeroText: { fontSize: 22, fontWeight: '900', fontFamily: F.disp, color: C.primary },
-  rankHeroScore: { fontSize: 13, fontWeight: '600', fontFamily: F.medium, color: C.muted },
-  publicBadge: {
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-  },
-  publicText: { fontSize: 11, color: C.muted, fontWeight: '600', fontFamily: F.medium },
-  compactRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 13,
-    backgroundColor: C.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.border,
-    marginBottom: 8,
-  },
-  compactIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: C.primary + '24',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  compactName: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text },
-  compactSub: { fontSize: 12, color: C.muted, marginTop: 2 },
-  compactRank: { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.primary },
+  card: { backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.border, padding: 16, marginBottom: 10, gap: 11 },
+  compact: { padding: 13, borderRadius: 14 },
+  topRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 8 },
+  heading: { flexGrow: 1, flexShrink: 1, flexBasis: 140, gap: 4 },
+  name: { fontSize: 16, fontFamily: F.bold, color: C.text },
+  details: { fontSize: 13, fontFamily: F.medium, color: C.muted, fontVariant: ['tabular-nums'] },
+  status: { fontSize: 12, fontFamily: F.bold, fontVariant: ['tabular-nums'] },
+  progressTrack: { height: 4, backgroundColor: C.surface, borderRadius: 2, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: C.primary, borderRadius: 2 },
 });

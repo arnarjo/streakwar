@@ -1,3 +1,4 @@
+import { SocialSignInButtons } from '../../components/SocialSignInButtons';
 import React, { useState, useRef } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
@@ -7,16 +8,17 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAuth } from '../../hooks/useAuth';
-import { supabase } from '../../lib/supabase';
 import { C, F } from '../../theme';
 
 type Props = { navigation: NativeStackNavigationProp<any> };
 
 export default function LoginScreen({ navigation }: Props) {
-  const { signIn, signInWithGoogle, signInWithFacebook } = useAuth();
+  const { signIn, signInWithProvider, requestPasswordReset } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resetPending, setResetPending] = useState(false);
+  const emailActionPending = useRef(false);
   const [socialLoading, setSocialLoading] = useState<'google' | 'facebook' | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
@@ -24,14 +26,14 @@ export default function LoginScreen({ navigation }: Props) {
 
   async function handleSocialSignIn(provider: 'google' | 'facebook') {
     setSocialLoading(provider);
-    const fn = provider === 'google' ? signInWithGoogle : signInWithFacebook;
-    const { error } = await fn();
+    const { error } = await signInWithProvider(provider);
     setSocialLoading(null);
     // null error means either success or user-cancelled — nothing to show.
     if (error) Alert.alert('Sign in failed', error.message || 'Something went wrong. Please try again.');
   }
 
   async function handleForgotPassword() {
+    if (emailActionPending.current || socialLoading) return;
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
       setErrors(e => ({ ...e, email: 'Enter your email address first' }));
@@ -44,17 +46,23 @@ export default function LoginScreen({ navigation }: Props) {
       return;
     }
 
-    const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-      redirectTo: 'streakwar://reset-password',
-    });
-
-    if (error) {
-      Alert.alert('Error', error.message || 'Failed to send reset email. Please try again.');
-    } else {
+    emailActionPending.current = true;
+    setResetPending(true);
+    try {
+      const { error } = await requestPasswordReset(trimmedEmail);
+      if (error) {
+        Alert.alert('Could not send reset email', error.message || 'Please try again.');
+        return;
+      }
       Alert.alert(
         'Check your inbox',
-        `We've sent a password reset link to ${trimmedEmail}. Follow the link to set a new password.`,
+        'If an account uses this email address, you’ll receive a link to set a new password.',
       );
+    } catch {
+      Alert.alert('Could not send reset email', 'Check your connection and try again.');
+    } finally {
+      emailActionPending.current = false;
+      setResetPending(false);
     }
   }
 
@@ -70,7 +78,7 @@ export default function LoginScreen({ navigation }: Props) {
   function validate(): boolean {
     const e: typeof errors = {};
     if (!email.trim()) e.email = 'Email is required';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) e.email = 'Invalid email address';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())) e.email = 'Invalid email address';
     if (!password) e.password = 'Password is required';
     setErrors(e);
     if (Object.keys(e).length > 0) { shake(); return false; }
@@ -78,21 +86,28 @@ export default function LoginScreen({ navigation }: Props) {
   }
 
   async function handleLogin() {
-    if (!validate()) return;
+    if (emailActionPending.current || socialLoading || !validate()) return;
+    emailActionPending.current = true;
     setLoading(true);
-    const { error } = await signIn(email.trim(), password);
-    setLoading(false);
-    if (error) {
+    try {
+      const { error } = await signIn(email.trim(), password);
+      if (!error) return;
       shake();
-      const msg = error.message ?? '';
-      if (msg.toLowerCase().includes('confirm') || msg.toLowerCase().includes('not confirmed')) {
+      if (error.code === 'email_not_confirmed') {
         Alert.alert(
           'Email not confirmed',
           'Please check your inbox and click the confirmation link before signing in.',
         );
-      } else {
+      } else if (error.code === 'invalid_credentials') {
         setErrors({ email: 'Incorrect email or password' });
+      } else {
+        Alert.alert('Sign in failed', error.message || 'Please try again.');
       }
+    } catch {
+      Alert.alert('Sign in failed', 'Check your connection and try again.');
+    } finally {
+      emailActionPending.current = false;
+      setLoading(false);
     }
   }
 
@@ -144,8 +159,8 @@ export default function LoginScreen({ navigation }: Props) {
                   returnKeyType="done"
                   onSubmitEditing={handleLogin}
                 />
-                <TouchableOpacity style={s.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
-                  <Text style={s.eyeIcon}>{showPassword ? '🙈' : '👁'}</Text>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? 'Hide password' : 'Show password'} style={s.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
+                  <Text style={s.eyeIcon}>{showPassword ? 'Hide' : 'Show'}</Text>
                 </TouchableOpacity>
               </View>
               {errors.password && <Text style={s.errorText}>{errors.password}</Text>}
@@ -154,14 +169,16 @@ export default function LoginScreen({ navigation }: Props) {
             <TouchableOpacity
               style={s.forgotBtn}
               onPress={handleForgotPassword}
+              disabled={resetPending || loading || !!socialLoading}
+              accessibilityRole="button"
             >
-              <Text style={s.forgotText}>Forgot password?</Text>
+              <Text style={s.forgotText}>{resetPending ? 'Sending reset link…' : 'Forgot password?'}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[s.loginBtn, loading && s.btnDisabled]}
               onPress={handleLogin}
-              disabled={loading}
+              disabled={loading || resetPending || !!socialLoading}
               activeOpacity={0.85}
             >
               {loading ? <ActivityIndicator color="#000" /> : <Text style={s.loginBtnText}>Sign in</Text>}
@@ -170,39 +187,11 @@ export default function LoginScreen({ navigation }: Props) {
 
           <View style={s.divider}>
             <View style={s.dividerLine} />
-            <Text style={s.dividerText}>or continue with</Text>
+            <Text style={s.dividerText}>or</Text>
             <View style={s.dividerLine} />
           </View>
 
-          <TouchableOpacity
-            style={s.socialBtn}
-            onPress={() => handleSocialSignIn('google')}
-            disabled={!!socialLoading}
-            activeOpacity={0.8}
-          >
-            {socialLoading === 'google'
-              ? <ActivityIndicator color={C.text} size="small" />
-              : <>
-                  <Text style={s.socialIcon}>G</Text>
-                  <Text style={s.socialBtnText}>Continue with Google</Text>
-                </>
-            }
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[s.socialBtn, s.facebookBtn]}
-            onPress={() => handleSocialSignIn('facebook')}
-            disabled={!!socialLoading}
-            activeOpacity={0.8}
-          >
-            {socialLoading === 'facebook'
-              ? <ActivityIndicator color="#fff" size="small" />
-              : <>
-                  <Text style={[s.socialIcon, { color: '#fff' }]}>f</Text>
-                  <Text style={[s.socialBtnText, { color: '#fff' }]}>Continue with Facebook</Text>
-                </>
-            }
-          </TouchableOpacity>
+          <SocialSignInButtons pending={socialLoading} disabled={loading || resetPending || !!socialLoading} onPress={handleSocialSignIn} />
 
           <View style={s.divider}>
             <View style={s.dividerLine} />
@@ -244,7 +233,7 @@ const s = StyleSheet.create({
     backgroundColor: C.bg, borderWidth: 1, borderLeftWidth: 0, borderColor: C.borderAlt,
     borderTopRightRadius: 12, borderBottomRightRadius: 12, paddingHorizontal: 14, paddingVertical: 14, justifyContent: 'center',
   },
-  eyeIcon: { fontSize: 16 },
+  eyeIcon: { fontSize: 13, fontFamily: F.bold, color: C.primary },
   forgotBtn: { alignSelf: 'flex-end', marginBottom: 20, marginTop: -4 },
   forgotText: { color: C.primary, fontSize: 13, fontWeight: '600', fontFamily: F.medium },
   loginBtn: { backgroundColor: C.primary, borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
@@ -255,12 +244,4 @@ const s = StyleSheet.create({
   dividerText: { color: C.dimmed, fontSize: 13 },
   signupBtn: { borderWidth: 1, borderColor: C.borderAlt, borderRadius: 14, paddingVertical: 15, alignItems: 'center' },
   signupBtnText: { color: C.text, fontSize: 15, fontWeight: '700', fontFamily: F.bold },
-  socialBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)', borderRadius: 14,
-    paddingVertical: 14, backgroundColor: 'rgba(255,255,255,0.06)', marginBottom: 10,
-  },
-  facebookBtn: { backgroundColor: '#1877F2', borderColor: '#1877F2' },
-  socialIcon: { fontSize: 17, fontWeight: '800', fontFamily: F.disp, color: C.text, width: 20, textAlign: 'center' },
-  socialBtnText: { fontSize: 15, fontWeight: '700', fontFamily: F.bold, color: C.text },
 });

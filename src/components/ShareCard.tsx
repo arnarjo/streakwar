@@ -7,13 +7,12 @@ interface Props {
   rank: number | null;
   score: number;
   username: string;
-  inviteCode: string;
 }
 
 // Rendered off-screen and captured by react-native-view-shot.
 // forwardRef so the parent can pass the ref to ViewShot.
 const ShareCard = forwardRef<View, Props>(
-  ({ challengeName, renewalType, rank, score, username, inviteCode }, ref) => {
+  ({ challengeName, renewalType, rank, score, username }, ref) => {
     const badge =
       renewalType === 'weekly' ? { label: 'WEEKS', color: '#F97316' } :
       renewalType === 'monthly' ? { label: 'MONTHS', color: '#F59E0B' } :
@@ -56,7 +55,6 @@ const ShareCard = forwardRef<View, Props>(
         {/* Footer */}
         <View style={s.footer}>
           <Text style={s.footerBrand}>STREAKWAR</Text>
-          <Text style={s.footerCode}>Code: {inviteCode}</Text>
         </View>
       </View>
     );
@@ -104,5 +102,4 @@ const s = StyleSheet.create({
     paddingTop: 12,
   },
   footerBrand: { fontSize: 14, fontWeight: '900', color: '#F97316', letterSpacing: 2 },
-  footerCode: { fontSize: 12, color: '#4A6070', fontWeight: '600' },
 });

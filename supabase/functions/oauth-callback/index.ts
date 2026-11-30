@@ -78,6 +78,9 @@ async function exchangeFitbit(code: string): Promise<TokenResponse> {
 serve(async (req) => {
   const url = new URL(req.url);
   const provider = url.searchParams.get('provider') ?? '';
+  if (provider === 'strava') {
+    return Response.redirect('streakwar://oauth-error?reason=provider_unavailable', 302);
+  }
 
   // Garmin uses OAuth 1.0a — no state param, handle before any OAuth 2.0 logic
   if (provider === 'garmin') {

@@ -21,7 +21,7 @@ export type ScoringMode =
   | 'calories'
   | 'custom';
 
-export type TieBreakRule =
+type TieBreakRule =
   | 'first_to_score'
   | 'most_recent_activity'
   | 'most_workouts';
@@ -35,19 +35,7 @@ export type WorkoutSource =
   | 'fitbit'
   | 'samsung_health';
 
-export type ChallengeStatus = 'upcoming' | 'active' | 'completed';
-
-export type NotificationType =
-  | 'workout_reaction'
-  | 'workout_comment'
-  | 'rank_change'
-  | 'challenge_starting'
-  | 'challenge_ending'
-  | 'challenge_completed'
-  | 'friend_request'
-  | 'friend_accepted'
-  | 'workout_synced'
-  | 'streak_milestone';
+type ChallengeStatus = 'upcoming' | 'active' | 'completed';
 
 export interface Profile {
   id: string;
@@ -56,22 +44,7 @@ export interface Profile {
   avatar_url: string | null;
   bio: string | null;
   is_admin: boolean;
-  push_token?: string | null;
   total_points: number;
-  created_at: string;
-}
-
-export interface UserDeviceToken {
-  user_id: string;
-  push_token: string;
-  platform?: string | null;
-  updated_at: string;
-}
-
-export interface Friendship {
-  id: string;
-  follower_id: string;
-  following_id: string;
   created_at: string;
 }
 
@@ -83,7 +56,7 @@ export interface LeaderboardEntry {
   weekly_points?: number;
 }
 
-export type AchievementKey =
+type AchievementKey =
   | 'first_workout'
   | 'workouts_10' | 'workouts_50' | 'workouts_100'
   | 'pts_100' | 'pts_500' | 'pts_1000' | 'pts_5000'
@@ -137,6 +110,7 @@ export interface FitnessChallenge {
   tie_break_rule: TieBreakRule;
   is_public: boolean;
   max_participants: number | null;
+  cooperative_goal_days?: number | null;
   invite_code: string;
   renewal_type: RenewalType;
   is_global: boolean;
@@ -157,13 +131,6 @@ export interface ChallengeParticipant {
   rank: number | null;
   joined_at: string;
   profile?: Profile;
-}
-
-export interface ChallengeTeam {
-  id: string;
-  challenge_id: string;
-  name: string;
-  score: number;
 }
 
 export interface WorkoutPost {
@@ -191,7 +158,7 @@ export interface WorkoutPost {
   challenge?: Pick<FitnessChallenge, 'id' | 'name'>;
 }
 
-export interface WorkoutReaction {
+interface WorkoutReaction {
   id: string;
   post_id: string;
   user_id: string;
@@ -206,7 +173,7 @@ export interface WorkoutComment {
   user_id: string;
   content: string;
   created_at: string;
-  profile?: Profile;
+  profile?: Pick<Profile, 'username'> | null;
 }
 
 export interface UserStreak {
@@ -217,16 +184,7 @@ export interface UserStreak {
   updated_at: string;
 }
 
-export interface Notification {
-  id: string;
-  user_id: string;
-  type: NotificationType;
-  title: string;
-  body: string;
-  data: Record<string, unknown> | null;
-  read: boolean;
-  created_at: string;
-}
+export const STREAK_MILESTONE_THRESHOLDS = [7, 14, 30, 50, 100, 365] as const;
 
 // ── UI helpers ─────────────────────────────────────────────
 
@@ -257,12 +215,6 @@ export const SCORING_MODE_LABELS: Record<ScoringMode, string> = {
   custom:      '⭐ Custom points',
 };
 
-export const TIE_BREAK_LABELS: Record<TieBreakRule, string> = {
-  first_to_score:        'First to reach the score',
-  most_recent_activity:  'Most recent activity',
-  most_workouts:         'Most workout sessions',
-};
-
 export const SOURCE_LABELS: Record<WorkoutSource, string> = {
   manual:         'Manual',
   apple_health:   'Apple Health',
@@ -274,7 +226,6 @@ export const SOURCE_LABELS: Record<WorkoutSource, string> = {
 };
 
 export const REACTIONS = ['🔥', '💪', '👏', '😂'] as const;
-export type Reaction = typeof REACTIONS[number];
 
 // ── League ────────────────────────────────────────────────────
 export type LeagueTier = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond';

@@ -12,9 +12,10 @@ interface Profile {
 
 interface Props {
   data: LeaderboardEntry[];
-  tab: 'week' | 'world' | 'friends';
+  tab: 'local' | 'world' | 'friends';
   loading: boolean;
   onRefresh: () => void;
+  onBrowseMembers: () => void;
   userId: string;
   following: Set<string>;
   onFollow: (id: string) => void;
@@ -29,14 +30,13 @@ interface Props {
 }
 
 export function RankingsTab({
-  data, tab, loading, onRefresh, userId, following, onFollow, onUnfollow,
+  data, tab, loading, onRefresh, onBrowseMembers, userId, following, onFollow, onUnfollow,
   nudgedToday, onNudge, myRank, footerUserInData, footerMyPts, footerMyInitials, profile,
 }: Props) {
   function renderRow({ item, index }: { item: LeaderboardEntry; index: number }) {
     const rank = index + 1;
     const isMe = item.id === userId;
     const isFollowing = following.has(item.id);
-    const pts = tab === 'week' ? (item.weekly_points ?? 0) : item.total_points;
 
     return (
       <View style={[
@@ -57,7 +57,7 @@ export function RankingsTab({
           <Text style={s.username}>@{item.username}</Text>
         </View>
         <View style={s.ptsBadge}>
-          <Text style={s.pts}>{pts.toLocaleString()}</Text>
+          <Text style={s.pts}>{item.total_points.toLocaleString()}</Text>
           <Text style={s.ptsLabel}>pts</Text>
         </View>
         {tab !== 'friends' && !isMe && (
@@ -90,7 +90,7 @@ export function RankingsTab({
 
   return (
     <FlatList
-      data={data}
+      data={tab === 'friends' && data.length === 1 && data[0].id === userId ? [] : data}
       keyExtractor={item => item.id}
       contentContainerStyle={s.list}
       showsVerticalScrollIndicator={false}
@@ -124,13 +124,14 @@ export function RankingsTab({
           <View style={s.empty}>
             <Text style={s.emptyEmoji}>{tab === 'friends' ? '👥' : '🏆'}</Text>
             <Text style={s.emptyTitle}>
-              {tab === 'friends' ? 'No friends yet' : tab === 'week' ? 'No workouts this week' : 'No one here yet'}
+              {tab === 'friends' ? 'No friends yet' : 'No one here yet'}
             </Text>
             <Text style={s.emptyText}>
               {tab === 'friends'
-                ? 'Switch to Week or All-time and tap + to follow people'
+                ? 'Follow someone to see your workouts side by side on the leaderboard.'
                 : 'Log your first workout to appear here'}
             </Text>
+            {tab === 'friends' && <TouchableOpacity accessibilityRole="button" style={s.browse} onPress={onBrowseMembers}><Text style={s.browseLabel}>Find people</Text></TouchableOpacity>}
           </View>
         ) : null
       }
@@ -149,20 +150,22 @@ const s = StyleSheet.create({
   avatar:           { width: 38, height: 38, borderRadius: 19, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' },
   avatarMe:         { backgroundColor: C.primary + '20', borderWidth: 1, borderColor: C.primary + '40' },
   avatarText:       { fontSize: 13, fontWeight: '800', fontFamily: F.disp, color: C.muted },
-  info:             { flex: 1 },
+  info:             { flex: 1, minWidth: 0 },
   name:             { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text },
   username:         { fontSize: 11, color: C.muted, marginTop: 1 },
   ptsBadge:         { alignItems: 'flex-end' },
   pts:              { fontSize: 16, fontWeight: '900', fontFamily: F.disp, color: C.text },
   ptsLabel:         { fontSize: 9, color: C.muted, fontWeight: '600', fontFamily: F.medium },
-  followBtn:        { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: C.primary, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
+  followBtn:        { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.primary, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
   followingBtn:     { backgroundColor: C.primary },
   followBtnText:    { fontSize: 15, color: C.primary, fontWeight: '800', fontFamily: F.disp, lineHeight: 17 },
   followingBtnText: { color: '#000' },
-  nudgeBtn:         { width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: C.primary + '60', alignItems: 'center', justifyContent: 'center' },
+  nudgeBtn:         { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.primary + '60', alignItems: 'center', justifyContent: 'center' },
   nudgeBtnDone:     { backgroundColor: C.primary + '20', borderColor: C.primary },
   nudgeBtnText:     { fontSize: 14, lineHeight: 16 },
   empty:            { alignItems: 'center', paddingTop: 64, gap: 12, paddingHorizontal: 32 },
+  browse: { paddingHorizontal: 16, minHeight: 48, justifyContent: 'center', borderRadius: 12, backgroundColor: C.primary },
+  browseLabel: { color: C.onPrimary, fontFamily: F.bold, fontSize: 14 },
   emptyEmoji:       { fontSize: 48 },
   emptyTitle:       { fontSize: 16, fontWeight: '700', fontFamily: F.bold, color: C.muted },
   emptyText:        { fontSize: 14, color: C.muted, textAlign: 'center', lineHeight: 20 },

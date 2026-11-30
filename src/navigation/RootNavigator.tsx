@@ -3,8 +3,10 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle } from 'react-native-svg';
 import { useAuth } from '../hooks/useAuth';
+import { NetworkError } from '../components/NetworkError';
 import { navigationRef } from './navigationRef';
 import { C, F } from '../theme';
 import type { WorkoutPost } from '../types/database';
@@ -13,13 +15,20 @@ export type RootStackParamList = {
   Main:            undefined;
   ChallengeDetail: { challengeId: string };
   CreateChallenge: undefined;
-  LogWorkout:      { challengeId?: string; editWorkout?: WorkoutPost } | undefined;
+  LogWorkout:      {
+    challengeId?: string;
+    challengeName?: string;
+    challengeDates?: { start: string; end: string };
+    cooperativeGoal?: number;
+    editWorkout?: WorkoutPost;
+  } | undefined;
   ConnectDevices:  undefined;
   WeeklyRecap:     { week?: string } | undefined;
   ResetPassword:   undefined;
   Onboarding:      undefined;
   Login:           undefined;
   Signup:          undefined;
+  Legal:           { document: 'privacy' | 'terms' };
 };
 
 export type MainTabParamList = {
@@ -43,6 +52,7 @@ import CreateChallengeScreen from '../screens/CreateChallengeScreen';
 import LogWorkoutScreen      from '../screens/LogWorkoutScreen';
 import ConnectDevicesScreen  from '../screens/ConnectDevicesScreen';
 import WeeklyRecapScreen     from '../screens/WeeklyRecapScreen';
+import LegalScreen           from '../screens/LegalScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab   = createBottomTabNavigator<MainTabParamList>();
@@ -89,6 +99,7 @@ function TabIcon({ name, color }: { name: string; color: string }) {
 }
 
 function MainTabs() {
+  const { bottom } = useSafeAreaInsets();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -98,11 +109,11 @@ function MainTabs() {
           backgroundColor: C.bg,
           borderTopColor: C.border,
           borderTopWidth: 1,
-          height: 82,
-          paddingTop: 8,
-          paddingBottom: 12,
+          height: 60 + Math.max(bottom, 7),
+          paddingTop: 5,
+          paddingBottom: Math.max(bottom, 7),
         },
-        tabBarLabelStyle:  { marginBottom: 4, fontSize: 10, fontFamily: F.medium },
+        tabBarLabelStyle:  { marginBottom: 2, fontSize: 11, fontFamily: F.medium },
         tabBarItemStyle:   { paddingVertical: 4 },
         tabBarActiveTintColor:   C.primary,
         tabBarInactiveTintColor: C.muted2,
@@ -116,30 +127,22 @@ function MainTabs() {
   );
 }
 
-type Props = { onRouteChange?: (name: string) => void };
-
-export default function RootNavigator({ onRouteChange }: Props) {
-  const { session, loading, profileExists, needsPasswordReset } = useAuth();
+export default function RootNavigator() {
+  const { session, profile, loading, needsPasswordReset, refreshProfile, signOut } = useAuth();
 
   // Show a blank splash while we resolve both session + profile.
   if (loading) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
-  // Signed-in but no profile row yet (OAuth user on first sign-in).
-  // Send them through the auth stack so they can pick a username.
-  const isAuthenticated = !!session && profileExists === true;
+  if (session && !profile && !needsPasswordReset) {
+    return <NetworkError onRetry={refreshProfile} onSignOut={signOut} />;
+  }
 
   return (
-    <NavigationContainer
-      ref={navigationRef}
-      onStateChange={() => {
-        const route = navigationRef.getCurrentRoute();
-        if (route?.name) onRouteChange?.(route.name);
-      }}
-    >
+    <NavigationContainer ref={navigationRef}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {needsPasswordReset ? (
           <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
-        ) : isAuthenticated ? (
+        ) : profile ? (
           <>
             <Stack.Screen name="Main"            component={MainTabs} />
             <Stack.Screen name="ChallengeDetail" component={ChallengeDetailScreen} />
@@ -157,6 +160,7 @@ export default function RootNavigator({ onRouteChange }: Props) {
             <Stack.Screen name="Signup"     component={SignupScreen} />
           </>
         )}
+        <Stack.Screen name="Legal" component={LegalScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

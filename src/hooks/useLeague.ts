@@ -1,34 +1,27 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
+import { leagueWeek } from '../lib/dateUtils';
 import type { LeagueTier, LeagueMember } from '../types/database';
-
-export function currentMonday(): string {
-  const d = new Date();
-  const day = d.getDay();
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-  return new Date(d.getFullYear(), d.getMonth(), diff)
-    .toISOString().slice(0, 10);
-}
 
 export function useLeague(userId: string) {
   const [members, setMembers]   = useState<LeagueMember[]>([]);
   const [myTier, setMyTier]     = useState<LeagueTier>('bronze');
   const [myRank, setMyRank]     = useState<number | null>(null);
-  const [groupId, setGroupId]   = useState<string | null>(null);
   const [loading, setLoading]   = useState(false);
 
   const fetch = useCallback(async () => {
     if (!userId) return;
     setLoading(true);
-    const weekStart = currentMonday();
+    const weekStart = leagueWeek().start;
 
     try {
-      const { data: tierRow } = await supabase
+      const { data: tierRow, error: tierError } = await supabase
         .from('user_league_tier')
         .select('tier')
         .eq('user_id', userId)
         .maybeSingle();
 
+      if (tierError) return;
       if (tierRow) {
         setMyTier(tierRow.tier as LeagueTier);
       } else {
@@ -41,18 +34,19 @@ export function useLeague(userId: string) {
         setMyTier('bronze');
       }
 
-      const { data: membership } = await supabase
+      const { data: membership, error: membershipError } = await supabase
         .from('league_memberships')
         .select('group_id')
         .eq('user_id', userId)
         .eq('week_start', weekStart)
         .maybeSingle();
 
+      if (membershipError) return;
       if (!membership) {
+        setMembers([]);
+        setMyRank(null);
         return;
       }
-
-      setGroupId(membership.group_id);
 
       const { data: rows } = await supabase
         .rpc('get_league_group_leaderboard', {
@@ -74,5 +68,5 @@ export function useLeague(userId: string) {
 
   useEffect(() => { fetch(); }, [fetch]);
 
-  return { members, myTier, myRank, groupId, loading, refresh: fetch };
+  return { members, myTier, myRank, loading, refresh: fetch };
 }

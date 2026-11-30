@@ -1,77 +1,141 @@
 import React, { useState, useRef } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, Image,
-  Modal, TextInput, FlatList, KeyboardAvoidingView, Platform, Alert, ActivityIndicator,
+  Modal, FlatList, Alert, ActivityIndicator,
   Animated,
 } from 'react-native';
-import { ACTIVITY_LABELS, REACTIONS } from '../types/database';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { ACTIVITY_LABELS, REACTIONS, SOURCE_LABELS } from '../types/database';
+import { WORKOUT_CHEERS, isWorkoutCheer, type WorkoutCheer } from '../lib/workoutCheers';
 import type { WorkoutPost, WorkoutComment } from '../types/database';
-import { formatDistanceToNow } from 'date-fns';
+import { format, formatDistanceToNow, isToday, parseISO } from 'date-fns';
 import { C, F } from '../theme';
 import { getInitials } from '../lib/utils';
+import { supabase } from '../lib/supabase';
 
 type Props = {
   post: WorkoutPost;
+  compact?: boolean;
   currentUserId?: string;
   onReact: (postId: string, reaction: string) => void;
   onFetchComments: (postId: string) => Promise<WorkoutComment[]>;
-  onAddComment: (postId: string, content: string) => Promise<{ error: string | null }>;
+  onAddComment: (postId: string, content: WorkoutCheer) => Promise<{ error: string | null }>;
   onEdit?: (post: WorkoutPost) => void;
-  onDelete?: (postId: string) => void;
+  onDelete?: (postId: string) => Promise<{ error: string | null }>;
+  onBlock?: () => void;
 };
 
-export default function WorkoutPostCard({ post, currentUserId, onReact, onFetchComments, onAddComment, onEdit, onDelete }: Props) {
+const distanceFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+
+export default function WorkoutPostCard({ post, compact, currentUserId, onReact, onFetchComments, onAddComment, onEdit, onDelete, onBlock }: Props) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [comments, setComments] = useState<WorkoutComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
-  const [commentText, setCommentText] = useState('');
+  const [loadError, setLoadError] = useState(false);
+  const [feedback, setFeedback] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const sending = useRef(false);
+  const request = useRef(0);
 
   const postedAt = post.posted_at ? new Date(post.posted_at) : null;
   const timeAgo = postedAt && !isNaN(postedAt.getTime())
     ? formatDistanceToNow(postedAt, { addSuffix: true })
     : '';
   const isOwnPost = !!currentUserId && currentUserId === post.user_id;
+  const isStravaImport = post.source === 'strava';
+
+  async function report(kind: 'workout' | 'comment' | 'user', id: string) {
+    const { error } = await supabase.from('content_reports').insert({ kind, target_id: id });
+    if (error && error.code !== '23505') {
+      Alert.alert('Could not send report', 'Please try again.');
+      return;
+    }
+    Alert.alert('Report received', 'Thank you for letting us know.');
+  }
+
+  function confirmBlock(userId: string) {
+    Alert.alert('Block this user?', 'Their workouts, comments and messages will be hidden. You can unblock them in Profile.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Block user', style: 'destructive', onPress: async () => {
+        const { error } = await supabase.from('user_blocks').insert({ blocked_id: userId });
+        if (error && error.code !== '23505') {
+          Alert.alert('Could not block user', 'Please try again.');
+          return;
+        }
+        setComments(previous => previous.filter(comment => comment.user_id !== userId));
+        onBlock?.();
+      } },
+    ]);
+  }
 
   function showPostMenu() {
+    if (!isOwnPost) {
+      Alert.alert('Workout', undefined, [
+        { text: 'Report…', onPress: () => Alert.alert('Report', 'What would you like to report?', [
+          { text: 'Workout', onPress: () => void report('workout', post.id) },
+          { text: 'User', onPress: () => void report('user', post.user_id) },
+          { text: 'Cancel', style: 'cancel' },
+        ]) },
+        { text: 'Block user', onPress: () => confirmBlock(post.user_id) },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+      return;
+    }
     Alert.alert('Workout', undefined, [
-      { text: 'Edit', onPress: () => onEdit?.(post) },
+      ...(onEdit ? [{ text: 'Edit', onPress: () => onEdit(post) }] : []),
       {
         text: 'Delete', style: 'destructive', onPress: () =>
           Alert.alert('Delete workout', 'This cannot be undone.', [
             { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete', style: 'destructive', onPress: () => onDelete?.(post.id) },
+            { text: 'Delete', style: 'destructive', onPress: async () => {
+              try {
+                const result = await onDelete?.(post.id);
+                if (result?.error) Alert.alert('Workout deletion', result.error);
+              } catch {
+                Alert.alert('Deletion unconfirmed', 'Refresh your feed to check whether this workout was deleted.');
+              }
+            } },
           ]),
       },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
 
-  async function openComments() {
-    setCommentsOpen(true);
+  async function loadCheers() {
+    const id = ++request.current;
     setCommentsLoading(true);
+    setLoadError(false);
     try {
       const data = await onFetchComments(post.id);
-      setComments(data);
+      if (id === request.current) setComments(data.filter(row => isWorkoutCheer(row.content)));
     } catch {
-      setComments([]);
+      if (id === request.current) setLoadError(true);
     } finally {
-      setCommentsLoading(false);
+      if (id === request.current) setCommentsLoading(false);
     }
   }
 
-  async function submitComment() {
-    if (!commentText.trim()) return;
+  function openCheers() {
+    setComments([]);
+    setFeedback('');
+    setCommentsOpen(true);
+    void loadCheers();
+  }
+
+  async function sendCheer(phrase: WorkoutCheer) {
+    if (sending.current) return;
+    sending.current = true;
     setSubmitting(true);
+    setFeedback('');
     try {
-      const { error } = await onAddComment(post.id, commentText.trim());
-      if (error) { Alert.alert('Error', error); return; }
-      const updated = await onFetchComments(post.id);
-      setComments(updated);
-      setCommentText('');
+      const { error } = await onAddComment(post.id, phrase);
+      if (error) { setFeedback(error); return; }
+      setFeedback('Cheer sent!');
+      await loadCheers();
     } catch {
-      Alert.alert('Error', 'Could not post comment.');
+      setFeedback('Could not send your cheer. Please try again.');
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   }
@@ -90,17 +154,23 @@ export default function WorkoutPostCard({ post, currentUserId, onReact, onFetchC
   }
 
   const initials = getInitials(post.profile?.full_name ?? post.profile?.username);
-
-  const sourceLabel = post.source === 'strava' ? 'Strava' : post.source === 'health_connect' ? 'HC sync' : null;
+  const sourceLabel = SOURCE_LABELS[post.source];
+  const activityDate = post.workout_date ? parseISO(post.workout_date) : null;
+  const timeLabel = post.source !== 'manual' && activityDate && !Number.isNaN(activityDate.getTime())
+    ? (isToday(activityDate) ? 'Today' : format(activityDate, 'MMM d, yyyy'))
+    : timeAgo;
+  const postDetails = [timeLabel, sourceLabel].filter(Boolean).join(' · ');
 
   type Metric = { icon: string; value: string; unit: string };
   const metrics: Metric[] = [];
   if (post.duration_minutes) metrics.push({ icon: '⏱', value: String(post.duration_minutes), unit: 'min' });
   if (post.steps) metrics.push({ icon: '👟', value: post.steps.toLocaleString(), unit: 'steps' });
-  if (post.distance_km) metrics.push({ icon: '📍', value: String(post.distance_km), unit: 'km' });
+  if (post.distance_km && post.distance_km > 0 && Number.isFinite(post.distance_km)) {
+    metrics.push({ icon: '📍', value: post.distance_km < 0.005 ? '<0.01' : distanceFormat.format(post.distance_km), unit: 'km' });
+  }
 
   return (
-    <View style={s.card}>
+    <View style={compact ? s.feedEntry : s.card}>
       <View style={s.header}>
         <View style={s.avatar}>
           {post.profile?.avatar_url
@@ -114,20 +184,12 @@ export default function WorkoutPostCard({ post, currentUserId, onReact, onFetchC
             {ACTIVITY_LABELS[post.activity_type]}
             {post.challenge ? ` · ${post.challenge.name}` : ''}
           </Text>
+          {!!postDetails && <Text style={s.time}>{postDetails}</Text>}
         </View>
-        <View style={s.timeRow}>
-          <Text style={s.time}>{timeAgo}</Text>
-          {sourceLabel && (
-            <>
-              <View style={s.timeDot} />
-              <Text style={s.sourceLabel}>{sourceLabel}</Text>
-            </>
-          )}
-        </View>
-        {isOwnPost && (
+        {!!currentUserId && !isStravaImport && (
           <TouchableOpacity
             onPress={showPostMenu}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            style={s.menu}
             accessibilityLabel="More options"
             accessibilityRole="button"
           >
@@ -147,7 +209,7 @@ export default function WorkoutPostCard({ post, currentUserId, onReact, onFetchC
       {post.caption ? <Text numberOfLines={4} style={s.caption}>{post.caption}</Text> : null}
 
       {metrics.length > 0 && (
-        <View style={s.metricStrip}>
+        <View style={[s.metricStrip, compact && s.feedMetrics]}>
           {metrics.map((m, i) => (
             <View key={i} style={s.metricItem}>
               <Text style={s.metricIcon}>{m.icon}</Text>
@@ -162,7 +224,7 @@ export default function WorkoutPostCard({ post, currentUserId, onReact, onFetchC
         <Image source={{ uri: post.media_url }} style={s.media} resizeMode="cover" />
       )}
 
-      <View style={s.reactionsRow}>
+      <View style={[s.reactionsRow, compact && s.feedReactions]}>
         <View style={s.reactRow}>
           {REACTIONS.map(emoji => {
             const count = post.reaction_counts?.[emoji] ?? 0;
@@ -170,7 +232,7 @@ export default function WorkoutPostCard({ post, currentUserId, onReact, onFetchC
             return (
               <Animated.View key={emoji} style={{ transform: [{ scale: getReactionScale(emoji) }] }}>
                 <TouchableOpacity
-                  style={[s.reactBtn, active && s.reactBtnActive]}
+                  style={[s.reactBtn, compact && s.feedReaction, active && s.reactBtnActive]}
                   onPress={() => { animateReaction(emoji); onReact(post.id, emoji); }}
                   activeOpacity={0.7}
                   accessibilityLabel={`React with ${emoji}`}
@@ -185,66 +247,65 @@ export default function WorkoutPostCard({ post, currentUserId, onReact, onFetchC
         </View>
         <TouchableOpacity
           style={s.commentBtn}
-          onPress={openComments}
-          accessibilityLabel={`${post.comment_count ?? 0} comments, tap to view`}
+          onPress={openCheers}
+          accessibilityLabel={`Workout cheers, ${post.comment_count ?? 0}`}
           accessibilityRole="button"
         >
           <Text style={s.commentBtnText}>
-            💬 {post.comment_count ?? 0}
+            Cheers{post.comment_count ? ` · ${post.comment_count}` : ''}
           </Text>
         </TouchableOpacity>
       </View>
 
-      <Modal visible={commentsOpen} animationType="slide" presentationStyle="pageSheet">
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={s.commentsModal}
-        >
-          <View style={s.commentsHeader}>
-            <Text style={s.commentsTitle}>Comments</Text>
-            <TouchableOpacity onPress={() => { setCommentsOpen(false); setComments([]); }}>
-              <Text style={s.commentsClose}>✕</Text>
-            </TouchableOpacity>
-          </View>
-
-          {commentsLoading
-            ? <ActivityIndicator style={{ marginTop: 24 }} color="#6B7280" />
-            : <FlatList
-                data={comments}
-                keyExtractor={c => c.id}
-                contentContainerStyle={{ padding: 16, gap: 12 }}
-                renderItem={({ item }) => (
-                  <View style={s.commentItem}>
-                    <Text style={s.commentAuthor}>{item.profile?.username ?? '?'}</Text>
-                    <Text style={s.commentContent}>{item.content}</Text>
-                  </View>
-                )}
-                ListEmptyComponent={
-                  <Text style={[s.muted, { textAlign: 'center', marginTop: 24 }]}>
-                    No comments yet
-                  </Text>
-                }
-              />
-          }
-
-          <View style={s.commentInput}>
-            <TextInput
-              style={s.commentTextInput}
-              placeholder="Write a comment..."
-              placeholderTextColor={C.muted}
-              value={commentText}
-              onChangeText={setCommentText}
-              multiline
+      <Modal visible={commentsOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setCommentsOpen(false)}>
+        <SafeAreaProvider>
+          <SafeAreaView style={s.commentsModal}>
+            <View style={s.commentsHeader}>
+              <Text style={s.commentsTitle} accessibilityRole="header">Workout cheers</Text>
+              <TouchableOpacity style={s.closeButton} onPress={() => setCommentsOpen(false)} accessibilityRole="button" accessibilityLabel="Close cheers">
+                <Text style={s.commentsClose}>✕</Text>
+              </TouchableOpacity>
+            </View>
+            <FlatList
+              data={comments}
+              keyExtractor={item => item.id}
+              contentContainerStyle={s.cheerList}
+              ListHeaderComponent={<View style={s.cheerHeader}>
+                <Text style={s.commentContent}>Tap a phrase to send a cheer.</Text>
+                <View style={s.phrases}>
+                  {WORKOUT_CHEERS.map(phrase => (
+                    <TouchableOpacity key={phrase} style={s.phrase} disabled={submitting}
+                      accessibilityRole="button" accessibilityState={{ disabled: submitting }} onPress={() => sendCheer(phrase)}>
+                      <Text style={s.phraseText}>{phrase}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                {!!feedback && <Text accessibilityLiveRegion="polite" style={s.commentContent}>{feedback}</Text>}
+                <Text style={s.commentsTitle} accessibilityRole="header">Recent cheers</Text>
+                {commentsLoading && <ActivityIndicator color={C.primary} accessibilityLabel="Loading cheers" />}
+                {loadError && <TouchableOpacity style={s.retry} accessibilityRole="button" onPress={loadCheers}>
+                  <Text style={s.commentContent}>Couldn’t load cheers. Tap to retry.</Text>
+                </TouchableOpacity>}
+              </View>}
+              renderItem={({ item }) => (
+                <View style={s.commentItem}>
+                  <Text style={s.commentAuthor}>{item.profile?.username ?? 'Member'}</Text>
+                  <Text style={s.commentContent}>{item.content}</Text>
+                  {currentUserId && currentUserId !== item.user_id && (
+                    <TouchableOpacity accessibilityRole="button" onPress={() => Alert.alert('Cheer', undefined, [
+                      { text: 'Report cheer', onPress: () => void report('comment', item.id) },
+                      { text: 'Block user', onPress: () => confirmBlock(item.user_id) },
+                      { text: 'Cancel', style: 'cancel' },
+                    ])}>
+                      <Text style={s.muted}>Cheer options</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+              ListEmptyComponent={!loadError && !commentsLoading ? <Text style={s.muted}>No cheers yet.</Text> : null}
             />
-            <TouchableOpacity
-              style={[s.commentSend, !commentText.trim() && { opacity: 0.4 }]}
-              onPress={submitComment}
-              disabled={submitting || !commentText.trim()}
-            >
-              <Text style={s.commentSendText}>Send</Text>
-            </TouchableOpacity>
-          </View>
-        </KeyboardAvoidingView>
+          </SafeAreaView>
+        </SafeAreaProvider>
       </Modal>
     </View>
   );
@@ -260,6 +321,7 @@ const s = StyleSheet.create({
     overflow: 'hidden',
     padding: 15,
   },
+  feedEntry: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.borderAlt },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -279,11 +341,9 @@ const s = StyleSheet.create({
   avatarText: { fontSize: 15, fontWeight: '700', fontFamily: F.bold, color: C.primary },
   name: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text },
   meta: { fontSize: 12, color: C.muted, marginTop: 1, fontFamily: F.ui },
-  timeRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  time: { fontSize: 11, color: C.muted, fontFamily: F.ui },
-  timeDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: C.muted },
-  sourceLabel: { fontSize: 11, fontWeight: '500', fontFamily: F.medium, color: C.muted },
-  menuDots: { fontSize: 18, color: C.muted, paddingLeft: 8, fontWeight: '700', fontFamily: F.bold },
+  time: { fontSize: 11, color: C.muted, marginTop: 3, fontFamily: F.ui },
+  menu: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'flex-end' },
+  menuDots: { fontSize: 21, color: C.muted, fontFamily: F.bold },
 
   statsRow: {
     flexDirection: 'row',
@@ -318,15 +378,17 @@ const s = StyleSheet.create({
 
   metricStrip: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 18,
     marginTop: 13,
     paddingTop: 13,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.06)',
   },
+  feedMetrics: { borderTopWidth: 0, paddingTop: 0, marginTop: 10, gap: 13 },
   metricItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   metricIcon: { fontSize: 14 },
-  metricValue: { fontSize: 16, fontWeight: '700', fontFamily: F.bold, color: C.text },
+  metricValue: { fontSize: 16, fontWeight: '700', fontFamily: F.bold, color: C.text, fontVariant: ['tabular-nums'] },
   metricUnit: { fontSize: 12, color: C.muted, fontFamily: F.ui },
 
   reactionsRow: {
@@ -338,12 +400,14 @@ const s = StyleSheet.create({
     borderTopColor: C.border,
     gap: 4,
   },
-  reactRow: { flexDirection: 'row', gap: 8, flex: 1 },
-  reactBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 11, paddingHorizontal: 11, paddingVertical: 7, minHeight: 38, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  feedReactions: { borderTopWidth: 0, paddingTop: 0, marginTop: 2 },
+  reactRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 2, flex: 1 },
+  reactBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.05)', borderRadius: 11, paddingHorizontal: 8, paddingVertical: 6, minWidth: 44, minHeight: 44, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)' },
+  feedReaction: { backgroundColor: 'transparent', borderColor: 'transparent' },
   reactBtnActive: { backgroundColor: C.primary + '15', borderColor: C.primary + '40' },
   reactEmoji: { fontSize: 16 },
   reactCount: { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.muted },
-  commentBtn: { padding: 6 },
+  commentBtn: { padding: 6, minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
   commentBtnText: { fontSize: 13, color: C.muted, fontWeight: '600', fontFamily: F.medium },
 
   muted: { color: C.muted, fontSize: 14 },
@@ -362,31 +426,11 @@ const s = StyleSheet.create({
   commentItem: { gap: 3 },
   commentAuthor: { fontSize: 13, fontWeight: '700', fontFamily: F.bold, color: C.primary },
   commentContent: { fontSize: 14, color: C.text, lineHeight: 20, fontFamily: F.ui },
-  commentInput: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    padding: 12,
-    gap: 8,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
-  },
-  commentTextInput: {
-    flex: 1,
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    color: C.text,
-    fontSize: 14,
-    maxHeight: 100,
-  },
-  commentSend: {
-    backgroundColor: C.primary,
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  commentSendText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 13 },
+  closeButton: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
+  cheerList: { padding: 18, gap: 14 },
+  cheerHeader: { gap: 14 },
+  phrases: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  phrase: { backgroundColor: C.card, borderWidth: 1, borderColor: C.borderAlt, borderRadius: 22, minHeight: 44, paddingVertical: 10, paddingHorizontal: 15, justifyContent: 'center' },
+  phraseText: { color: C.primary, fontSize: 15, fontFamily: F.bold },
+  retry: { minHeight: 44, justifyContent: 'center' },
 });

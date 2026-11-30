@@ -1,83 +1,64 @@
 import 'react-native-url-polyfill/auto';
 import './src/lib/backgroundSync';
-import React, { useCallback, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { AppState, Platform, View } from 'react-native';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import RootNavigator from './src/navigation/RootNavigator';
 import { usePushNotifications } from './src/hooks/usePushNotifications';
 import { navigationRef } from './src/navigation/navigationRef';
-import { supabase } from './src/lib/supabase';
-import { registerBackgroundSync, persistUserId, clearUserId } from './src/lib/backgroundSync';
-import { initHealthKit, teardownHealthKit } from './src/lib/healthKit';
-import { initHealthConnect } from './src/lib/healthConnect';
-import { Platform, Linking } from 'react-native';
-import type { Session } from '@supabase/supabase-js';
 import {
-  useFonts,
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_700Bold,
-  Inter_800ExtraBold,
-} from '@expo-google-fonts/inter';
+  registerBackgroundSync, persistUserId, clearUserId, unregisterBackgroundSync,
+  isNativeHealthSyncEnabled, syncHealthConnectOnOpen,
+} from './src/lib/backgroundSync';
+import { initHealthKit, teardownHealthKit } from './src/lib/healthKit';
+import { syncStrava } from './src/lib/strava';
+import { AuthProvider, useAuth } from './src/hooks/useAuth';
+import { logger } from './src/lib/logger';
+import { C } from './src/theme';
+import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 
 SplashScreen.preventAutoHideAsync();
 
 function AppInner() {
-  const [session, setSession] = useState<Session | null>(null);
+  const { session, initialized, needsPasswordReset } = useAuth();
+  const userId = needsPasswordReset ? undefined : session?.user.id;
+  const backgroundTask = useRef(Promise.resolve());
 
-  // Handle deep links: password reset + OAuth callbacks
   useEffect(() => {
-    const handleUrl = async (url: string) => {
-      if (!url) return;
-      // Let Supabase parse auth tokens or codes from the URL (handles both
-      // PKCE ?code= and legacy #access_token= formats).
-      try {
-        await supabase.auth.exchangeCodeForSession(url);
-      } catch {
-        // Fragment-based tokens (older Supabase email links)
-        const fragment = url.split('#')[1];
-        if (fragment) {
-          const p = new URLSearchParams(fragment);
-          const access_token = p.get('access_token');
-          const refresh_token = p.get('refresh_token');
-          if (access_token && refresh_token) {
-            await supabase.auth.setSession({ access_token, refresh_token });
-          }
+    if (!initialized) return;
+    backgroundTask.current = backgroundTask.current.then(async () => {
+      if (userId) {
+        await persistUserId(userId);
+        await registerBackgroundSync();
+        if (Platform.OS === 'ios' && await isNativeHealthSyncEnabled(userId)) {
+          await initHealthKit(userId);
         }
-      }
-    };
-
-    // App already running — deep link fires this event
-    const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
-    // App launched via deep link
-    Linking.getInitialURL().then(url => { if (url) handleUrl(url); });
-
-    return () => sub.remove();
-  }, []);
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      if (session?.user?.id) bootHealthSync(session.user.id);
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_e, s) => {
-      setSession(s);
-      if (s?.user?.id) {
-        await bootHealthSync(s.user.id);
       } else {
         teardownHealthKit();
-        await clearUserId();
+        await Promise.all([clearUserId(), unregisterBackgroundSync()]);
       }
+    }).catch(error => logger.warn('[App] could not update health sync', error));
+  }, [initialized, userId]);
+
+  useEffect(() => {
+    if (!initialized || !userId) return;
+    const sync = () => {
+      if (Platform.OS === 'android') {
+        void syncHealthConnectOnOpen(userId).catch(error => logger.warn('[App] Health Connect sync failed', error));
+      }
+      void syncStrava(userId).catch(() => logger.warn('[App] Strava sync failed'));
+    };
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') sync();
     });
+    if (AppState.currentState === 'active') sync();
+    return () => listener.remove();
+  }, [initialized, userId]);
 
-    return () => subscription.unsubscribe();
-  }, []);
-
-  usePushNotifications(session?.user?.id ?? '', navigationRef);
+  usePushNotifications(userId ?? '', navigationRef);
 
   return (
     <>
@@ -87,25 +68,12 @@ function AppInner() {
   );
 }
 
-async function bootHealthSync(userId: string) {
-  await persistUserId(userId);
-  await registerBackgroundSync();
-  // iOS: set up HealthKit observers (safe — callback-based, no Activity required)
-  if (Platform.OS === 'ios') {
-    await initHealthKit(userId);
-  }
-  // Android: do NOT call initHealthConnect() here — requestPermission() launches an
-  // Android Activity and crashes when called from an auth callback. Permission is
-  // requested only from ConnectDevicesScreen when the user explicitly taps "Connect".
-  // Streak reminder is scheduled in usePushNotifications after permissions are granted.
-}
-
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_700Bold,
-    Inter_800ExtraBold,
+    Inter_400Regular: require('@expo-google-fonts/inter/Inter_400Regular.ttf'),
+    Inter_500Medium: require('@expo-google-fonts/inter/Inter_500Medium.ttf'),
+    Inter_700Bold: require('@expo-google-fonts/inter/Inter_700Bold.ttf'),
+    Inter_800ExtraBold: require('@expo-google-fonts/inter/Inter_800ExtraBold.ttf'),
   });
 
   const onLayout = useCallback(async () => {
@@ -120,8 +88,10 @@ export default function App() {
     <View style={{ flex: 1 }} onLayout={onLayout}>
       <ErrorBoundary>
         <SafeAreaProvider>
-          <SafeAreaView style={{ flex: 1, backgroundColor: '#0C1117' }}>
-            <AppInner />
+          <SafeAreaView edges={['left', 'right']} style={{ flex: 1, backgroundColor: C.bg }}>
+            <AuthProvider>
+              <AppInner />
+            </AuthProvider>
           </SafeAreaView>
         </SafeAreaProvider>
       </ErrorBoundary>

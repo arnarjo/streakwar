@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   TextInput, Alert, ActivityIndicator, Platform, Switch,
@@ -14,14 +14,12 @@ import { useFitnessChallenges } from '../hooks/useFitnessChallenges';
 import { usePremium } from '../hooks/usePremium';
 import UpgradeModal from '../components/UpgradeModal';
 import { ProBadge } from '../components/ProBadge';
-import {
-  SCORING_MODE_LABELS, TIE_BREAK_LABELS,
-} from '../types/database';
-import type { ScoringMode, TieBreakRule, RenewalType } from '../types/database';
-import { format, addDays, addWeeks, addMonths } from 'date-fns';
+import { SCORING_MODE_LABELS } from '../types/database';
+import type { ScoringMode, RenewalType } from '../types/database';
+import { format, addDays } from 'date-fns';
 import { C } from '../theme';
 
-const ALL_SCORING_MODES: ScoringMode[] = ['workouts', 'days_active', 'steps', 'distance_km', 'duration_min', 'calories', 'custom'];
+const ALL_SCORING_MODES: ScoringMode[] = ['workouts', 'days_active', 'steps', 'distance_km', 'duration_min'];
 
 const CHALLENGE_TEMPLATES: Array<{
   icon: string; label: string; name: string; days: number;
@@ -32,7 +30,6 @@ const CHALLENGE_TEMPLATES: Array<{
   { icon: '🏃', label: 'Running Week', name: 'Run This Week', days: 7, scoring: ['distance_km'], pk: '1' },
   { icon: '🔥', label: 'HIIT', name: 'HIIT Week Blitz', days: 7, scoring: ['duration_min'], pd: '2' },
 ];
-const TIE_BREAK_OPTIONS: TieBreakRule[] = ['first_to_score', 'most_recent_activity', 'most_workouts'];
 const MAX_PARTICIPANT_OPTIONS: Array<{ label: string; value: number | null }> = [
   { label: '5', value: 5 },
   { label: '10', value: 10 },
@@ -54,17 +51,18 @@ export default function CreateChallengeScreen() {
   const { profile } = useAuth();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList, 'CreateChallenge'>>();
   const { createChallenge } = useFitnessChallenges(profile?.id ?? '');
-  const { isPro, offering, purchase, restore } = usePremium(profile?.id ?? '');
+  const { isPro, isAlphaPro, billingAvailable, offering, purchase, restore } = usePremium(profile?.id ?? '');
 
   const [step, setStep] = useState<Step>(1);
   const [saving, setSaving] = useState(false);
+  const createPending = useRef(false);
   const [upgradeVisible, setUpgradeVisible] = useState(false);
 
   // Step 1 – Basics
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [startDate, setStartDate] = useState(new Date());
-  const [endDate, setEndDate] = useState(addDays(new Date(), 30));
+  const [endDate, setEndDate] = useState(addDays(new Date(), 29));
   const [showStartPicker, setShowStartPicker] = useState(false);
   const [showEndPicker, setShowEndPicker] = useState(false);
   const [durationPreset, setDurationPreset] = useState<number | null>(30); // days, null = custom
@@ -74,7 +72,7 @@ export default function CreateChallengeScreen() {
     if (days !== null) {
       const start = new Date();
       setStartDate(start);
-      setEndDate(addDays(start, days));
+      setEndDate(addDays(start, days - 1));
     }
   }
 
@@ -85,13 +83,26 @@ export default function CreateChallengeScreen() {
   const [pointsPerKm, setPointsPerKm] = useState('1');
   const [pointsPer30min, setPointsPer30min] = useState('1');
 
+  function readRate(mode: ScoringMode, raw: string) {
+    if (!scoringModes.includes(mode)) return 1;
+    const decimal = mode === 'distance_km';
+    const text = raw.trim().replace(',', '.');
+    const value = Number(text);
+    if (!(decimal ? /^(?:\d+(?:\.\d*)?|\.\d+)$/ : /^\d+$/).test(text) ||
+        !Number.isFinite(value) || (!decimal && value > 2147483647)) return NaN;
+    return value;
+  }
+  const rates = {
+    points_per_workout: readRate('workouts', pointsPerWorkout),
+    points_per_1000_steps: readRate('steps', pointsPer1000Steps),
+    points_per_km: readRate('distance_km', pointsPerKm),
+    points_per_30min: readRate('duration_min', pointsPer30min),
+  };
+
   // Step 3 – Rules
   const [backlogDays, setBacklogDays] = useState('7');
-  const [requirePhoto, setRequirePhoto] = useState(false);
-  const [teamsMode, setTeamsMode] = useState(false);
-  const [tieBreak, setTieBreak] = useState<TieBreakRule>('most_recent_activity');
   const [isPublic, setIsPublic] = useState(false);
-  const [maxParticipants, setMaxParticipants] = useState<number | null>(null);
+  const [maxParticipants, setMaxParticipants] = useState<number | null>(20);
   const [renewalType, setRenewalType] = useState<RenewalType>('none');
 
   function applyTemplate(t: typeof CHALLENGE_TEMPLATES[0]) {
@@ -105,7 +116,6 @@ export default function CreateChallengeScreen() {
   }
 
   function toggleScoring(mode: ScoringMode) {
-    if (mode === 'custom' && !isPro) { setUpgradeVisible(true); return; }
     setScoringModes(prev =>
       prev.includes(mode) ? prev.filter(m => m !== mode) : [...prev, mode]
     );
@@ -119,12 +129,15 @@ export default function CreateChallengeScreen() {
 
   function validateStep2(): boolean {
     if (scoringModes.length === 0) { Alert.alert('Error', 'Select at least one scoring mode'); return false; }
+    if (Object.values(rates).some(Number.isNaN)) {
+      Alert.alert('Check your scoring', 'Enter zero or more points for each selected activity. Only points per km can include a decimal.');
+      return false;
+    }
     return true;
   }
 
   function validateStep3(): boolean {
-    const backlogNum = parseInt(backlogDays, 10);
-    if (isNaN(backlogNum) || backlogNum < 0) {
+    if (!/^\d+$/.test(backlogDays.trim()) || Number(backlogDays) > 2147483647) {
       Alert.alert('Invalid Backlog', 'Backlog days must be 0 or a positive number.');
       return false;
     }
@@ -132,35 +145,30 @@ export default function CreateChallengeScreen() {
   }
 
   async function handleCreate() {
+    if (createPending.current) return;
+    createPending.current = true;
     setSaving(true);
-    const { error, challenge } = await createChallenge({
-      name: name.trim(),
-      description: description.trim(),
-      start_date: format(startDate, 'yyyy-MM-dd'),
-      end_date: format(endDate, 'yyyy-MM-dd'),
-      scoring_modes: scoringModes,
-      points_per_workout: parseInt(pointsPerWorkout) || 1,
-      points_per_1000_steps: parseInt(pointsPer1000Steps) || 1,
-      points_per_km: parseFloat(pointsPerKm) || 1,
-      points_per_30min: parseInt(pointsPer30min) || 1,
-      custom_scoring: null,
-      backlog_days_allowed: parseInt(backlogDays) || 7,
-      require_photo_proof: requirePhoto,
-      is_teams_mode: teamsMode,
-      tie_break_rule: tieBreak,
-      is_public: isPublic,
-      max_participants: maxParticipants,
-      renewal_type: isPublic ? renewalType : 'none',
-    });
-    setSaving(false);
-
-    if (error) {
-      Alert.alert('Error', error);
-    } else {
-      navigation.goBack();
-      if (challenge) {
+    try {
+      const { error, challenge } = await createChallenge({
+        name: name.trim(), description: description.trim(),
+        start_date: format(startDate, 'yyyy-MM-dd'), end_date: format(endDate, 'yyyy-MM-dd'),
+        scoring_modes: scoringModes,
+        ...rates,
+        custom_scoring: null, backlog_days_allowed: Number(backlogDays),
+        is_public: isPublic, max_participants: maxParticipants,
+        renewal_type: isPublic ? renewalType : 'none',
+      });
+      if (error) {
+        Alert.alert('Could not create challenge', error);
+      } else if (challenge) {
+        navigation.goBack();
         navigation.navigate('ChallengeDetail', { challengeId: challenge.id });
       }
+    } catch {
+      Alert.alert('Creation unconfirmed', 'Check your challenges before trying again.');
+    } finally {
+      createPending.current = false;
+      setSaving(false);
     }
   }
 
@@ -172,7 +180,7 @@ export default function CreateChallengeScreen() {
   };
 
   return (
-    <SafeAreaView style={s.container} edges={['top']}>
+    <SafeAreaView style={s.container} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
 
@@ -273,7 +281,7 @@ export default function CreateChallengeScreen() {
                     value={startDate}
                     mode="date"
                     display={Platform.OS === 'ios' ? 'inline' : 'default'}
-                    onChange={(_, d) => { setShowStartPicker(false); if (d) { setStartDate(d); if (d >= endDate) setEndDate(addDays(d, 30)); } }}
+                    onChange={(_, d) => { setShowStartPicker(false); if (d) { setStartDate(d); setDurationPreset(null); if (d >= endDate) setEndDate(addDays(d, 29)); } }}
                   />
                 )}
               </View>
@@ -289,7 +297,7 @@ export default function CreateChallengeScreen() {
                     mode="date"
                     display={Platform.OS === 'ios' ? 'inline' : 'default'}
                     minimumDate={addDays(startDate, 1)}
-                    onChange={(_, d) => { setShowEndPicker(false); if (d) setEndDate(d); }}
+                    onChange={(_, d) => { setShowEndPicker(false); if (d) { setEndDate(d); setDurationPreset(null); } }}
                   />
                 )}
               </View>
@@ -302,7 +310,6 @@ export default function CreateChallengeScreen() {
               <Text style={s.label}>SCORING (select one or more)</Text>
               {ALL_SCORING_MODES.map(mode => {
                 const active = scoringModes.includes(mode);
-                const isProMode = mode === 'custom';
                 return (
                   <TouchableOpacity
                     key={mode}
@@ -310,12 +317,7 @@ export default function CreateChallengeScreen() {
                     onPress={() => toggleScoring(mode)}
                     activeOpacity={0.75}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                      <Text style={s.toggleLabel}>{SCORING_MODE_LABELS[mode]}</Text>
-                      {isProMode && !isPro && (
-                        <ProBadge />
-                      )}
-                    </View>
+                    <Text style={s.toggleLabel}>{SCORING_MODE_LABELS[mode]}</Text>
                     <View style={[s.checkbox, active && s.checkboxActive]}>
                       {active && <Text style={s.checkmark}>✓</Text>}
                     </View>
@@ -326,30 +328,25 @@ export default function CreateChallengeScreen() {
               {scoringModes.includes('workouts') && (
                 <View style={s.inputGroup}>
                   <Text style={s.label}>POINTS PER WORKOUT</Text>
-                  <TextInput style={s.input} value={pointsPerWorkout} onChangeText={setPointsPerWorkout} keyboardType="number-pad" placeholderTextColor={C.dimmed} />
+                  <TextInput accessibilityLabel="Points per workout" style={s.input} value={pointsPerWorkout} onChangeText={setPointsPerWorkout} keyboardType="number-pad" placeholderTextColor={C.dimmed} />
                 </View>
               )}
               {scoringModes.includes('steps') && (
                 <View style={s.inputGroup}>
                   <Text style={s.label}>POINTS PER 1,000 STEPS</Text>
-                  <TextInput style={s.input} value={pointsPer1000Steps} onChangeText={setPointsPer1000Steps} keyboardType="decimal-pad" placeholderTextColor={C.dimmed} />
+                  <TextInput accessibilityLabel="Points per 1,000 steps" style={s.input} value={pointsPer1000Steps} onChangeText={setPointsPer1000Steps} keyboardType="number-pad" placeholderTextColor={C.dimmed} />
                 </View>
               )}
               {scoringModes.includes('distance_km') && (
                 <View style={s.inputGroup}>
                   <Text style={s.label}>POINTS PER KM</Text>
-                  <TextInput style={s.input} value={pointsPerKm} onChangeText={setPointsPerKm} keyboardType="decimal-pad" placeholderTextColor={C.dimmed} />
+                  <TextInput accessibilityLabel="Points per km" style={s.input} value={pointsPerKm} onChangeText={setPointsPerKm} keyboardType="decimal-pad" placeholderTextColor={C.dimmed} />
                 </View>
               )}
               {scoringModes.includes('duration_min') && (
                 <View style={s.inputGroup}>
                   <Text style={s.label}>POINTS PER 30 MINUTES</Text>
-                  <TextInput style={s.input} value={pointsPer30min} onChangeText={setPointsPer30min} keyboardType="number-pad" placeholderTextColor={C.dimmed} />
-                </View>
-              )}
-              {scoringModes.includes('custom') && (
-                <View style={s.inputGroup}>
-                  <Text style={[s.hint, { color: C.primary }]}>⚡ Custom scoring formula editor coming soon. For now, enable other modes above to score workouts.</Text>
+                  <TextInput accessibilityLabel="Points per 30 minutes" style={s.input} value={pointsPer30min} onChangeText={setPointsPer30min} keyboardType="number-pad" placeholderTextColor={C.dimmed} />
                 </View>
               )}
             </>
@@ -378,62 +375,12 @@ export default function CreateChallengeScreen() {
               >
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text style={s.switchLabel}>Require photo proof?</Text>
-                    {!isPro && (
-                      <ProBadge />
-                    )}
-                  </View>
-                  <Text style={s.switchHint}>Participants must upload a photo</Text>
-                </View>
-                <Switch
-                  value={requirePhoto}
-                  onValueChange={v => { if (!isPro) { setUpgradeVisible(true); return; } setRequirePhoto(v); }}
-                  trackColor={{ false: C.dimmed, true: C.primary }}
-                  thumbColor="#fff"
-                  disabled={!isPro}
-                  accessibilityRole="switch"
-                  accessibilityLabel="Require photo proof"
-                  accessibilityState={{ checked: requirePhoto, disabled: !isPro }}
-                />
-              </TouchableOpacity>
-              <UpgradeModal
-                visible={upgradeVisible}
-                onClose={() => setUpgradeVisible(false)}
-                offering={offering}
-                onPurchase={purchase}
-                onRestore={restore}
-                reason="Photo proof requires a Pro subscription."
-              />
-
-              <View style={s.switchRow}>
-                <View>
-                  <Text style={s.switchLabel}>Teams mode?</Text>
-                  <Text style={s.switchHint}>Divide participants into teams</Text>
-                </View>
-                <Switch
-                  value={teamsMode}
-                  onValueChange={setTeamsMode}
-                  trackColor={{ false: C.dimmed, true: C.primary }}
-                  thumbColor="#fff"
-                  accessibilityRole="switch"
-                  accessibilityLabel="Teams mode"
-                  accessibilityState={{ checked: teamsMode }}
-                />
-              </View>
-
-              <TouchableOpacity
-                style={s.switchRow}
-                activeOpacity={isPro ? 1 : 0.75}
-                onPress={!isPro ? () => setUpgradeVisible(true) : undefined}
-              >
-                <View style={{ flex: 1 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <Text style={s.switchLabel}>Open to everyone?</Text>
                     {!isPro && (
                       <ProBadge />
                     )}
                   </View>
-                  <Text style={s.switchHint}>Appears in the Discover tab</Text>
+                  <Text style={s.switchHint}>Visible in Discover under Community challenges</Text>
                 </View>
                 <Switch
                   value={isPublic}
@@ -493,20 +440,16 @@ export default function CreateChallengeScreen() {
                 </View>
               </View>
 
-              <Text style={[s.label, { marginTop: 20 }]}>TIEBREAKER *</Text>
-              <Text style={s.hint}>This will be shown to participants in advance</Text>
-              {TIE_BREAK_OPTIONS.map(rule => (
-                <TouchableOpacity
-                  key={rule}
-                  style={[s.toggleRow, tieBreak === rule && s.toggleRowActive]}
-                  onPress={() => setTieBreak(rule)}
-                >
-                  <Text style={s.toggleLabel}>{TIE_BREAK_LABELS[rule]}</Text>
-                  <View style={[s.radio, tieBreak === rule && s.radioActive]}>
-                    {tieBreak === rule && <View style={s.radioDot} />}
-                  </View>
-                </TouchableOpacity>
-              ))}
+              <UpgradeModal
+                visible={upgradeVisible}
+                onClose={() => setUpgradeVisible(false)}
+                offering={offering}
+                isAlphaPro={isAlphaPro}
+                billingAvailable={billingAvailable}
+                onPurchase={purchase}
+                onRestore={restore}
+                reason="Public challenges and unlimited group size are available with Pro."
+              />
             </>
           )}
 
@@ -521,10 +464,7 @@ export default function CreateChallengeScreen() {
               {[
                 { label: 'Duration', value: `${format(startDate, 'MMM d')} – ${format(endDate, 'MMM d, yyyy')}` },
                 { label: 'Scoring', value: scoringModes.map(m => SCORING_MODE_LABELS[m]).join('\n') },
-                { label: 'Tiebreaker', value: TIE_BREAK_LABELS[tieBreak] },
                 { label: 'Backlog', value: `${backlogDays} days` },
-                { label: 'Photo proof', value: requirePhoto ? 'Required' : 'Optional' },
-                { label: 'Teams mode', value: teamsMode ? 'Yes' : 'No' },
                 { label: 'Visibility', value: isPublic ? 'Public' : 'Invite only' },
                 { label: 'Max participants', value: maxParticipants == null ? 'Unlimited' : String(maxParticipants) },
                 ...(isPublic && renewalType !== 'none' ? [{ label: 'Auto-renewal', value: renewalType === 'weekly' ? '🔥 Weekly' : '🏆 Monthly' }] : []),
@@ -677,23 +617,6 @@ const s = StyleSheet.create({
   },
   checkboxActive: { backgroundColor: C.primary, borderColor: C.primary },
   checkmark: { color: '#000', fontSize: 13, fontWeight: '900' },
-  radio: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: C.muted2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioActive: { borderColor: C.primary },
-  radioDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: C.primary,
-  },
-
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',

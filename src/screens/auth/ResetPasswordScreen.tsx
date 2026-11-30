@@ -1,22 +1,24 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  KeyboardAvoidingView, Platform, Alert, ActivityIndicator, StatusBar,
+  KeyboardAvoidingView, Platform, Alert, ActivityIndicator, ScrollView, StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useAuth } from '../../hooks/useAuth';
 import { supabase } from '../../lib/supabase';
-import { C } from '../../theme';
+import { C, F } from '../../theme';
 
 export default function ResetPasswordScreen() {
-  const navigation = useNavigation<any>();
+  const { signOut } = useAuth();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const updating = useRef(false);
   const [error, setError] = useState('');
 
   async function handleReset() {
+    if (updating.current) return;
     if (password.length < 8) {
       setError('Password must be at least 8 characters');
       return;
@@ -26,29 +28,36 @@ export default function ResetPasswordScreen() {
       return;
     }
 
+    updating.current = true;
     setLoading(true);
     setError('');
 
-    const { error: updateError } = await supabase.auth.updateUser({ password });
-    setLoading(false);
-
-    if (updateError) {
-      setError(updateError.message || 'Failed to update password. Please try again.');
-      return;
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) {
+        setError(updateError.message || 'Failed to update password. Please try again.');
+        return;
+      }
+      setPassword('');
+      setConfirm('');
+      Alert.alert(
+        'Password updated',
+        'Your password has been changed. Please sign in with your new password.',
+        [{ text: 'Continue', onPress: signOut }],
+      );
+    } catch {
+      setError('Could not update your password. Check your connection and try again.');
+    } finally {
+      updating.current = false;
+      setLoading(false);
     }
-
-    Alert.alert(
-      'Password updated',
-      'Your password has been changed. Please sign in with your new password.',
-      [{ text: 'Sign in', onPress: () => supabase.auth.signOut() }],
-    );
   }
 
   return (
     <SafeAreaView style={s.container}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <View style={s.inner}>
+        <ScrollView contentContainerStyle={s.inner} keyboardShouldPersistTaps="handled">
           <Text style={s.logo}>STREAKWAR</Text>
           <Text style={s.title}>Set new password</Text>
           <Text style={s.subtitle}>Choose a strong password for your account.</Text>
@@ -66,8 +75,8 @@ export default function ResetPasswordScreen() {
                 autoCapitalize="none"
                 returnKeyType="next"
               />
-              <TouchableOpacity style={s.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
-                <Text style={s.eyeIcon}>{showPassword ? '🙈' : '👁'}</Text>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? 'Hide password' : 'Show password'} style={s.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
+                <Text style={s.eyeIcon}>{showPassword ? 'Hide' : 'Show'}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -91,6 +100,7 @@ export default function ResetPasswordScreen() {
 
           <TouchableOpacity
             style={[s.btn, loading && { opacity: 0.6 }]}
+            accessibilityRole="button"
             onPress={handleReset}
             disabled={loading}
             activeOpacity={0.85}
@@ -100,7 +110,10 @@ export default function ResetPasswordScreen() {
               : <Text style={s.btnText}>Update password</Text>
             }
           </TouchableOpacity>
-        </View>
+          <TouchableOpacity style={s.cancel} accessibilityRole="button" onPress={signOut} disabled={loading}>
+            <Text style={s.cancelText}>Sign out</Text>
+          </TouchableOpacity>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -108,7 +121,9 @@ export default function ResetPasswordScreen() {
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
-  inner: { flex: 1, paddingHorizontal: 24, paddingTop: 48 },
+  inner: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 48, paddingBottom: 24 },
+  cancel: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
+  cancelText: { color: C.text, fontFamily: F.medium, fontSize: 15 },
   logo: { fontSize: 24, fontWeight: '900', color: C.primary, letterSpacing: 4, marginBottom: 28 },
   title: { fontSize: 26, fontWeight: '800', color: C.text, marginBottom: 6 },
   subtitle: { fontSize: 14, color: C.muted2, marginBottom: 32, lineHeight: 20 },
@@ -125,7 +140,7 @@ const s = StyleSheet.create({
     borderTopRightRadius: 12, borderBottomRightRadius: 12,
     paddingHorizontal: 14, paddingVertical: 14, justifyContent: 'center',
   },
-  eyeIcon: { fontSize: 16 },
+  eyeIcon: { fontSize: 13, fontFamily: F.bold, color: C.primary },
   errorText: { color: C.error, fontSize: 13, marginBottom: 16, marginLeft: 4 },
   btn: { backgroundColor: C.primary, borderRadius: 14, paddingVertical: 16, alignItems: 'center', marginTop: 8 },
   btnText: { color: '#000', fontSize: 16, fontWeight: '800' },

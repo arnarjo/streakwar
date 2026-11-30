@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   TextInput, Alert, Image, ActivityIndicator, Platform,
-  KeyboardAvoidingView, StatusBar, Animated, Easing,
+  KeyboardAvoidingView, StatusBar, Animated,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,28 +15,40 @@ import { useAuth } from '../hooks/useAuth';
 import { useWorkoutFeed } from '../hooks/useWorkoutFeed';
 import { useFitnessChallenges } from '../hooks/useFitnessChallenges';
 import { ACTIVITY_LABELS, ACTIVITY_OPTIONS } from '../types/database';
-import type { ActivityType, WorkoutPost } from '../types/database';
+import type { ActivityType } from '../types/database';
 import { scheduleStreakReminder } from '../lib/streakNotification';
 import { useStreaks } from '../hooks/useStreaks';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { C, F } from '../theme';
+import { cooperativeCheckInMessage, countCooperativeWorkouts, fetchCooperativeProgress } from '../lib/cooperativeChallenge';
+import { STREAK_STEP_GOAL, STREAK_WORKOUT_MINUTES } from '../lib/dailyStreak';
+import { toLocalDate } from '../lib/dateUtils';
 
 let HapticsModule: any = null;
 try { HapticsModule = require('expo-haptics'); } catch {}
 
+function parseWorkoutNumber(input: string, whole = false): number | null {
+  const text = input.trim();
+  if (!text) return null;
+  const pattern = whole ? /^\d+$/ : /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/;
+  if (!pattern.test(text)) return NaN;
+  const number = Number(text.replace(',', '.'));
+  return Number.isFinite(number) && (!whole || Number.isSafeInteger(number)) ? number : NaN;
+}
+
 export default function LogWorkoutScreen() {
-  const { profile } = useAuth();
+  const { profile, refreshProfile } = useAuth();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList, 'LogWorkout'>>();
   const route = useRoute<RouteProp<RootStackParamList, 'LogWorkout'>>();
   const preselectedChallengeId = route.params?.challengeId;
   const editWorkout = route.params?.editWorkout;
   const isEditMode = !!editWorkout;
 
-  const { logWorkout, updateWorkout, pickMedia } = useWorkoutFeed(profile?.id ?? '');
+  const { logWorkout, updateWorkout, pickMedia } = useWorkoutFeed(profile?.id ?? '', { live: false });
   const { myChallenges } = useFitnessChallenges(profile?.id ?? '');
   const { streak } = useStreaks(profile?.id ?? '');
 
-  const [activityType, setActivityType] = useState<ActivityType>(editWorkout?.activity_type ?? 'run');
+  const [activityType, setActivityType] = useState<ActivityType | null>(editWorkout?.activity_type ?? null);
   const [duration, setDuration] = useState(editWorkout?.duration_minutes != null ? String(editWorkout.duration_minutes) : '');
   const [distance, setDistance] = useState(editWorkout?.distance_km != null ? String(editWorkout.distance_km) : '');
   const [calories, setCalories] = useState(editWorkout?.calories != null ? String(editWorkout.calories) : '');
@@ -46,15 +58,19 @@ export default function LogWorkoutScreen() {
     editWorkout?.challenge_id ?? preselectedChallengeId ?? null
   );
   const [workoutDate, setWorkoutDate] = useState(
-    editWorkout?.workout_date ? new Date(editWorkout.workout_date) : new Date()
+    editWorkout?.workout_date ? parseISO(editWorkout.workout_date) : new Date()
   );
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [mediaUri, setMediaUri] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
+  const saveInFlight = useRef(false);
+  const [showDetails, setShowDetails] = useState(isEditMode);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('');
+  const [streakReceipt, setStreakReceipt] = useState('');
   const successScale = useRef(new Animated.Value(0)).current;
   const successOpacity = useRef(new Animated.Value(0)).current;
-  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Timer
   const [timerRunning, setTimerRunning] = useState(false);
@@ -63,7 +79,6 @@ export default function LogWorkoutScreen() {
 
   useEffect(() => () => {
     if (timerRef.current) clearInterval(timerRef.current);
-    if (successTimerRef.current) clearTimeout(successTimerRef.current);
   }, []);
 
   function toggleTimer() {
@@ -86,35 +101,62 @@ export default function LogWorkoutScreen() {
 
   const timerDisplay = `${String(Math.floor(timerSeconds / 60)).padStart(2, '0')}:${String(timerSeconds % 60).padStart(2, '0')}`;
 
-  const activeChallenges = myChallenges.filter(c => c.status === 'active');
+  const activeChallenges = myChallenges.filter(c => c.status === 'active' || c.id === preselectedChallengeId);
+  const selectedChallenge = myChallenges.find(c => c.id === selectedChallengeId);
+  const originalChallengeSelected = !!selectedChallengeId && selectedChallengeId === preselectedChallengeId;
+  const cooperativeGoal = selectedChallenge?.cooperative_goal_days ??
+    (originalChallengeSelected ? route.params?.cooperativeGoal : undefined);
+  const challengeName = selectedChallenge?.name ??
+    (originalChallengeSelected ? route.params?.challengeName : undefined);
+  const challengeDates = selectedChallenge
+    ? { start: selectedChallenge.start_date, end: selectedChallenge.end_date }
+    : originalChallengeSelected ? route.params?.challengeDates : undefined;
 
-  function showSuccessAndGoBack() {
+  const workoutDateStr = toLocalDate(workoutDate);
+  const today = toLocalDate(new Date());
+  const isToday = workoutDateStr === today;
+  const streakSecured = streak?.last_active_date === today;
+  const durationVal = parseWorkoutNumber(duration);
+  const stepsVal = parseWorkoutNumber(steps, true);
+  const walking = activityType === 'walk' || activityType === 'ganga';
+  const timeCounts = activityType !== 'ganga' && (durationVal ?? 0) >= STREAK_WORKOUT_MINUTES;
+  const stepsCount = walking && (stepsVal ?? 0) >= STREAK_STEP_GOAL;
+  const qualifies = activityType !== null && (timeCounts || stepsCount);
+  const formattedStepGoal = STREAK_STEP_GOAL.toLocaleString('en-US');
+  const showRemaining = isToday && !streakSecured && !qualifies;
+  const minutesRemaining = showRemaining && activityType !== 'ganga' && durationVal !== null && durationVal > 0 && !timeCounts
+    ? Math.max(0.01, Number((STREAK_WORKOUT_MINUTES - durationVal).toFixed(2))) : 0;
+  const stepsRemaining = showRemaining && walking && stepsVal !== null && stepsVal > 0 ? STREAK_STEP_GOAL - stepsVal : 0;
+  const streakPreview = !isToday ? `This workout is dated ${format(workoutDate, 'MMM d')}.`
+    : streakSecured ? 'Your streak is already secured for today.'
+    : qualifies ? 'This workout qualifies for today’s streak.'
+    : activityType === 'ganga' ? `Enter ${formattedStepGoal} steps to qualify.`
+    : walking || !activityType ? `Log ${STREAK_WORKOUT_MINUTES} minutes or ${formattedStepGoal} walking steps to qualify.`
+    : `Log at least ${STREAK_WORKOUT_MINUTES} minutes to qualify. The step goal uses walking totals.`;
+
+  function revealSuccess() {
     HapticsModule?.notificationAsync?.(HapticsModule?.NotificationFeedbackType?.Success)?.catch?.(() => {});
     setShowSuccess(true);
     Animated.parallel([
       Animated.spring(successScale, { toValue: 1, useNativeDriver: true, tension: 100, friction: 8 }),
       Animated.timing(successOpacity, { toValue: 1, duration: 200, useNativeDriver: true }),
-    ]).start(() => {
-      successTimerRef.current = setTimeout(() => {
-        Animated.timing(successOpacity, { toValue: 0, duration: 300, useNativeDriver: true }).start(() => {
-          navigation.goBack();
-        });
-      }, 900);
-    });
+    ]).start();
   }
 
   async function handlePickMedia() {
-    const uri = await pickMedia();
-    if (uri) setMediaUri(uri);
+    try {
+      const uri = await pickMedia();
+      if (uri) setMediaUri(uri);
+    } catch {
+      Alert.alert('Photo library unavailable', 'You can try again or save this workout without a photo.');
+    }
   }
 
   async function handleSave() {
-    if (!profile?.id) return;
+    if (!profile?.id || !activityType || saveInFlight.current) return;
 
-    const durationVal = duration !== '' ? parseFloat(duration) : null;
-    const distanceVal = distance !== '' ? parseFloat(distance) : null;
-    const caloriesVal = calories !== '' ? parseInt(calories, 10) : null;
-    const stepsVal = steps !== '' ? parseInt(steps, 10) : null;
+    const distanceVal = parseWorkoutNumber(distance);
+    const caloriesVal = parseWorkoutNumber(calories, true);
 
     if (durationVal !== null && (isNaN(durationVal) || durationVal <= 0)) {
       Alert.alert('Invalid Input', 'Duration must be a positive number.');
@@ -125,94 +167,139 @@ export default function LogWorkoutScreen() {
       return;
     }
     if (caloriesVal !== null && (isNaN(caloriesVal) || caloriesVal <= 0)) {
-      Alert.alert('Invalid Input', 'Calories must be a positive number.');
+      Alert.alert('Invalid Input', 'Calories must be a positive whole number.');
       return;
     }
     if (stepsVal !== null && (isNaN(stepsVal) || stepsVal <= 0)) {
-      Alert.alert('Invalid Input', 'Steps must be a positive number.');
+      Alert.alert('Invalid Input', 'Steps must be a positive whole number.');
       return;
     }
 
-    const hasMetric = durationVal !== null || distanceVal !== null || caloriesVal !== null || stepsVal !== null || caption.trim();
-    if (!hasMetric) {
-      Alert.alert('Missing info', 'Add at least one stat or a note before saving.');
+    if (cooperativeGoal && challengeDates &&
+      (workoutDateStr < challengeDates.start || workoutDateStr > challengeDates.end)) {
+      Alert.alert('Workout date is outside the challenge', 'Choose a date during this challenge.');
       return;
     }
 
-    const workoutDateStr = format(workoutDate, 'yyyy-MM-dd');
-
+    saveInFlight.current = true;
     setSaving(true);
-    let error: string | null = null;
+    let error: string | null;
+    let unconfirmed = false;
 
-    if (isEditMode && editWorkout) {
-      ({ error } = await updateWorkout(editWorkout.id, {
-        activity_type: activityType,
-        duration_minutes: durationVal,
-        distance_km: distanceVal,
-        calories: caloriesVal,
-        steps: stepsVal,
-        caption,
-        workout_date: workoutDateStr,
-      }));
-    } else {
-      ({ error } = await logWorkout({
-        activity_type: activityType,
-        duration_minutes: durationVal,
-        distance_km: distanceVal,
-        calories: caloriesVal,
-        steps: stepsVal,
-        caption,
-        challenge_id: selectedChallengeId,
-        workout_date: workoutDateStr,
-        source: 'manual',
-        imageUri: mediaUri ?? undefined,
-      }));
+    try {
+      if (isEditMode && editWorkout) {
+        ({ error } = await updateWorkout(editWorkout.id, {
+          activity_type: activityType,
+          duration_minutes: durationVal,
+          distance_km: distanceVal,
+          calories: caloriesVal,
+          steps: stepsVal,
+          caption,
+          workout_date: workoutDateStr,
+        }));
+      } else {
+        const result = await logWorkout({
+          activity_type: activityType,
+          duration_minutes: durationVal,
+          distance_km: distanceVal,
+          calories: caloriesVal,
+          steps: stepsVal,
+          caption,
+          challenge_id: selectedChallengeId,
+          workout_date: workoutDateStr,
+          source: 'manual',
+          imageUri: mediaUri ?? undefined,
+          ...(cooperativeGoal ? { cooperative: true } : {}),
+        });
+        error = result.error;
+        unconfirmed = !!result.unconfirmed;
+        setAwaitingConfirmation(unconfirmed);
+      }
+    } catch {
+      error = 'Could not save your workout. Check your connection and try again.';
     }
-    setSaving(false);
 
     if (error) {
-      Alert.alert('Error', error);
+      saveInFlight.current = false;
+      setSaving(false);
+      if (!unconfirmed) Alert.alert('Workout could not be saved', error);
     } else {
-      // Reschedule the streak reminder so the evening notification reflects
-      // the updated streak. Edit mode doesn't change the streak count.
-      const todayStr = format(new Date(), 'yyyy-MM-dd');
+      setSaving(false);
       const firstName = profile?.full_name?.split(' ')[0] ?? profile?.username;
-      // Use current streak value — the server-side increment hasn't arrived yet
-      // via realtime. The notification scheduler will be called again by
-      // usePushNotifications once the streak row updates.
+      // A shorter workout can count for a challenge while the streak still needs attention.
       scheduleStreakReminder(
+        profile.id,
         streak?.current_streak ?? 0,
-        workoutDateStr === todayStr ? todayStr : (streak?.last_active_date ?? null),
+        isToday && qualifies ? today : (streak?.last_active_date ?? null),
         firstName
       ).catch(() => {});
-      showSuccessAndGoBack();
+      void refreshProfile();
+      setStreakReceipt(!isToday || streakSecured ? '' : qualifies
+        ? 'This workout meets today’s streak goal.'
+        : 'Today’s streak goal is still open.');
+      setSuccessMessage(cooperativeGoal ? 'Checking your team progress…' : '');
+      revealSuccess();
+      if (cooperativeGoal && selectedChallengeId) {
+        void Promise.all([
+          fetchCooperativeProgress(selectedChallengeId),
+          countCooperativeWorkouts(selectedChallengeId, profile.id, workoutDateStr).catch(() => null),
+        ])
+          .then(([players, workoutsThatDay]) => {
+            const player = players.find(person => person.user_id === profile.id);
+            if (!player?.active_days || workoutsThatDay === 0) {
+              setSuccessMessage('Your team progress is not available yet.');
+              return;
+            }
+            const summary = cooperativeCheckInMessage(player, cooperativeGoal);
+            setSuccessMessage(!isEditMode && workoutsThatDay !== null && workoutsThatDay > 1
+              ? `This date already counted. ${summary}`
+              : summary);
+          })
+          .catch(() => setSuccessMessage('Your team progress is not available yet.'));
+      }
     }
   }
 
   return (
-    <SafeAreaView style={s.container} edges={['top']}>
+    <SafeAreaView style={s.container} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={s.form}
+        accessibilityElementsHidden={showSuccess}
+        importantForAccessibility={showSuccess ? 'no-hide-descendants' : 'auto'}
+      >
 
         {/* Header */}
         <View style={s.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()}>
+          <TouchableOpacity style={s.headerAction} onPress={() => navigation.goBack()} accessibilityRole="button">
             <Text style={s.cancelText}>Cancel</Text>
           </TouchableOpacity>
-          <Text style={s.title}>{isEditMode ? 'Edit Workout' : 'Log Workout'}</Text>
-          <TouchableOpacity
-            style={[s.saveBtn, saving && { opacity: 0.5 }]}
-            onPress={handleSave}
-            disabled={saving}
-          >
-            {saving
-              ? <ActivityIndicator color="#000" size="small" />
-              : <Text style={s.saveBtnText}>Save</Text>
-            }
-          </TouchableOpacity>
+          <Text style={s.title} accessibilityRole="header">{isEditMode ? 'Edit workout' : 'Log workout'}</Text>
         </View>
 
-        <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {awaitingConfirmation ? (
+          <View style={[s.form, s.scroll]}>
+            <Text style={s.destinationTitle} accessibilityRole="header">Checking your workout</Text>
+            <Text style={s.destinationNote} accessibilityLiveRegion="polite">
+              Your workout may already be saved. Retry when connected to confirm it.
+            </Text>
+          </View>
+        ) : (
+        <ScrollView contentContainerStyle={s.scroll} pointerEvents={saving ? 'none' : 'auto'} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+
+          {!!selectedChallengeId && (
+            <View style={s.destination}>
+              <Text style={s.destinationTitle}>
+                {challengeName ?? (cooperativeGoal ? 'Together' : 'Selected challenge')}
+              </Text>
+              <Text style={s.destinationNote}>
+                {cooperativeGoal
+                  ? 'Shared with this challenge. Each date counts once.'
+                  : selectedChallenge?.is_public ? 'This workout is visible in a public challenge.' : 'This workout is shared with the challenge.'}
+              </Text>
+            </View>
+          )}
 
           {/* Activity type picker */}
           <Text style={s.sectionLabel}>ACTIVITY TYPE</Text>
@@ -227,6 +314,8 @@ export default function LogWorkoutScreen() {
                   key={type}
                   style={[s.activityBtn, active && s.activityBtnActive]}
                   onPress={() => setActivityType(type)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                   activeOpacity={0.7}
                 >
                   <Text style={s.activityEmoji}>{emoji}</Text>
@@ -236,161 +325,58 @@ export default function LogWorkoutScreen() {
             })}
           </View>
 
-          {/* Timer */}
-          {!isEditMode && (
-            <>
-              <Text style={s.sectionLabel}>WORKOUT TIMER</Text>
-              <View style={s.timerCard}>
-                <Text style={s.timerDisplay}>{timerDisplay}</Text>
-                <View style={s.timerBtns}>
-                  <TouchableOpacity
-                    style={[s.timerBtn, timerRunning && s.timerBtnActive]}
-                    onPress={toggleTimer}
-                  >
-                    <Text style={s.timerBtnText}>{timerRunning ? '⏸ Pause' : timerSeconds > 0 ? '▶ Resume' : '▶ Start'}</Text>
-                  </TouchableOpacity>
-                  {timerSeconds > 0 && !timerRunning && (
-                    <TouchableOpacity style={s.timerUseBtn} onPress={useTimerDuration}>
-                      <Text style={s.timerUseBtnText}>Use time →</Text>
-                    </TouchableOpacity>
-                  )}
-                  {timerSeconds > 0 && (
-                    <TouchableOpacity onPress={() => { clearInterval(timerRef.current!); setTimerRunning(false); setTimerSeconds(0); }}>
-                      <Text style={s.timerResetText}>Reset</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
-            </>
-          )}
-
-          {/* Stats */}
-          <Text style={s.sectionLabel}>STATS (optional)</Text>
-          <View style={s.statsGrid}>
-            <View style={s.statCard}>
-              <View style={s.statCardHeader}>
-                <Text style={s.statCardEmoji}>⏱</Text>
+          <View style={s.streakFields}>
+            <Text style={s.streakHeading} accessibilityRole="header">Today’s streak</Text>
+            <Text style={[s.streakHint, isToday && (qualifies || streakSecured) && s.streakReady]} accessibilityLiveRegion="polite">
+              {streakPreview}
+            </Text>
+            <View style={s.statsGrid}>
+              <View style={s.statCard}>
                 <Text style={s.statCardLabel}>Duration (min)</Text>
+                <TextInput style={s.statCardField} accessibilityLabel="Duration in minutes"
+                  placeholder="0" placeholderTextColor={C.dimmed} value={duration} onChangeText={setDuration}
+                  keyboardType="decimal-pad" />
+                {minutesRemaining > 0 && <Text style={s.streakRemaining}>{minutesRemaining} min to go</Text>}
               </View>
-              <TextInput
-                style={s.statCardField}
-                placeholder="45"
-                placeholderTextColor={C.dimmed}
-                value={duration}
-                onChangeText={setDuration}
-                keyboardType="decimal-pad"
-              />
-            </View>
-            <View style={s.statCard}>
-              <View style={s.statCardHeader}>
-                <Text style={s.statCardEmoji}>📍</Text>
-                <Text style={s.statCardLabel}>Distance (km)</Text>
-              </View>
-              <TextInput
-                style={s.statCardField}
-                placeholder="5.0"
-                placeholderTextColor={C.dimmed}
-                value={distance}
-                onChangeText={setDistance}
-                keyboardType="decimal-pad"
-              />
-            </View>
-            <View style={s.statCard}>
-              <View style={s.statCardHeader}>
-                <Text style={s.statCardEmoji}>🔥</Text>
-                <Text style={s.statCardLabel}>Calories</Text>
-              </View>
-              <TextInput
-                style={s.statCardField}
-                placeholder="300"
-                placeholderTextColor={C.dimmed}
-                value={calories}
-                onChangeText={setCalories}
-                keyboardType="number-pad"
-              />
-            </View>
-            <View style={s.statCard}>
-              <View style={s.statCardHeader}>
-                <Text style={s.statCardEmoji}>👟</Text>
+              <View style={s.statCard}>
                 <Text style={s.statCardLabel}>Steps</Text>
+                <TextInput style={s.statCardField} accessibilityLabel="Steps"
+                  placeholder="0" placeholderTextColor={C.dimmed} value={steps} onChangeText={setSteps}
+                  keyboardType="number-pad" />
+                {stepsRemaining > 0 && <Text style={s.streakRemaining}>
+                  {stepsRemaining.toLocaleString('en-US')} {stepsRemaining === 1 ? 'step' : 'steps'} to go
+                </Text>}
               </View>
-              <TextInput
-                style={s.statCardField}
-                placeholder="8000"
-                placeholderTextColor={C.dimmed}
-                value={steps}
-                onChangeText={setSteps}
-                keyboardType="number-pad"
-              />
             </View>
           </View>
-
-          {/* Date */}
-          <Text style={s.sectionLabel}>DATE</Text>
-          <View style={s.dateChipRow}>
-            {(() => {
-              const today = new Date();
-              const yesterday = new Date(today);
-              yesterday.setDate(yesterday.getDate() - 1);
-              const isToday = format(workoutDate, 'yyyy-MM-dd') === format(today, 'yyyy-MM-dd');
-              const isYesterday = format(workoutDate, 'yyyy-MM-dd') === format(yesterday, 'yyyy-MM-dd');
-              const isCustom = !isToday && !isYesterday;
-              return (
-                <>
-                  <TouchableOpacity
-                    style={[s.dateChip, isToday && s.dateChipActive]}
-                    onPress={() => { setWorkoutDate(today); setShowDatePicker(false); }}
-                  >
-                    <Text style={[s.dateChipText, isToday && s.dateChipTextActive]}>Today</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[s.dateChip, isYesterday && s.dateChipActive]}
-                    onPress={() => { setWorkoutDate(yesterday); setShowDatePicker(false); }}
-                  >
-                    <Text style={[s.dateChipText, isYesterday && s.dateChipTextActive]}>Yesterday</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[s.dateChip, isCustom && s.dateChipActive]}
-                    onPress={() => setShowDatePicker(!showDatePicker)}
-                  >
-                    <Text style={[s.dateChipText, isCustom && s.dateChipTextActive]}>
-                      {isCustom ? format(workoutDate, 'MMM d') : 'Pick date'}
-                    </Text>
-                  </TouchableOpacity>
-                </>
-              );
-            })()}
-          </View>
-          {showDatePicker && (
-            <DateTimePicker
-              value={workoutDate}
-              mode="date"
-              display={Platform.OS === 'ios' ? 'inline' : 'default'}
-              maximumDate={new Date()}
-              onChange={(_, date) => {
-                setShowDatePicker(Platform.OS === 'ios');
-                if (date) setWorkoutDate(date);
-              }}
-              style={{ backgroundColor: C.card }}
-            />
-          )}
 
           {/* Challenge selector */}
-          {activeChallenges.length > 0 && (
+          {!isEditMode && (activeChallenges.length > 0 || !!selectedChallengeId) && (
             <>
-              <Text style={s.sectionLabel}>CHALLENGE (optional)</Text>
+              <Text style={s.sectionLabel}>WHERE TO LOG</Text>
               <View style={s.challengeList}>
+                {!!selectedChallengeId && !selectedChallenge && (
+                  <View style={[s.challengeChip, s.challengeChipActive]}>
+                    <Text style={[s.challengeChipText, { color: C.primary }]}>
+                      {challengeName ?? (cooperativeGoal ? 'Together' : 'Selected challenge')}
+                    </Text>
+                  </View>
+                )}
                 <TouchableOpacity
                   style={[s.challengeChip, !selectedChallengeId && s.challengeChipActive]}
                   onPress={() => setSelectedChallengeId(null)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !selectedChallengeId }}
                 >
-                  <Text style={[s.challengeChipText, !selectedChallengeId && { color: C.primary }]}>None</Text>
+                  <Text style={[s.challengeChipText, !selectedChallengeId && { color: C.primary }]}>Personal workout</Text>
                 </TouchableOpacity>
                 {activeChallenges.map(c => (
                   <TouchableOpacity
                     key={c.id}
                     style={[s.challengeChip, selectedChallengeId === c.id && s.challengeChipActive]}
                     onPress={() => setSelectedChallengeId(c.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: selectedChallengeId === c.id }}
                   >
                     <Text
                       style={[s.challengeChipText, selectedChallengeId === c.id && { color: C.primary }]}
@@ -404,60 +390,198 @@ export default function LogWorkoutScreen() {
             </>
           )}
 
-          {/* Photo */}
-          <Text style={s.sectionLabel}>PHOTO (optional)</Text>
-          <TouchableOpacity style={s.mediaPicker} onPress={handlePickMedia} activeOpacity={0.8}>
-            {mediaUri ? (
-              <Image source={{ uri: mediaUri }} style={s.mediaPreview} resizeMode="cover" />
-            ) : (
-              <View style={s.mediaPlaceholder}>
-                <Text style={s.mediaIcon}>📷</Text>
-                <Text style={s.mediaText}>Add a photo</Text>
-              </View>
-            )}
+          <TouchableOpacity style={s.detailsToggle} accessibilityRole="button" accessibilityState={{ expanded: showDetails }} onPress={() => setShowDetails(previous => !previous)}>
+            <Text style={s.detailsToggleText}>{showDetails ? 'Hide details' : 'Add details or a photo'}</Text>
           </TouchableOpacity>
-          {mediaUri && (
-            <TouchableOpacity style={s.removeMedia} onPress={() => setMediaUri(null)}>
-              <Text style={s.removeMediaText}>Remove photo</Text>
-            </TouchableOpacity>
+          {showDetails && (
+            <>
+              {/* Timer */}
+              {!isEditMode && (
+                <>
+                  <Text style={s.sectionLabel}>WORKOUT TIMER</Text>
+                  <View style={s.timerCard}>
+                    <Text style={s.timerDisplay}>{timerDisplay}</Text>
+                    <View style={s.timerBtns}>
+                      <TouchableOpacity
+                        style={[s.timerBtn, timerRunning && s.timerBtnActive]}
+                        onPress={toggleTimer}
+                      >
+                        <Text style={s.timerBtnText}>{timerRunning ? '⏸ Pause' : timerSeconds > 0 ? '▶ Resume' : '▶ Start'}</Text>
+                      </TouchableOpacity>
+                      {timerSeconds > 0 && !timerRunning && (
+                        <TouchableOpacity style={s.timerUseBtn} onPress={useTimerDuration}>
+                          <Text style={s.timerUseBtnText}>Use time →</Text>
+                        </TouchableOpacity>
+                      )}
+                      {timerSeconds > 0 && (
+                        <TouchableOpacity onPress={() => { clearInterval(timerRef.current!); setTimerRunning(false); setTimerSeconds(0); }}>
+                          <Text style={s.timerResetText}>Reset</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                </>
+              )}
+
+              {/* Stats */}
+              <Text style={s.sectionLabel}>STATS (optional)</Text>
+              <View style={s.statsGrid}>
+                <View style={s.statCard}>
+                  <View style={s.statCardHeader}>
+                    <Text style={s.statCardEmoji}>📍</Text>
+                    <Text style={s.statCardLabel}>Distance (km)</Text>
+                  </View>
+                  <TextInput
+                    style={s.statCardField}
+                    placeholder="5.0"
+                    placeholderTextColor={C.dimmed}
+                    value={distance}
+                    onChangeText={setDistance}
+                    keyboardType="decimal-pad"
+                  />
+                </View>
+                <View style={s.statCard}>
+                  <View style={s.statCardHeader}>
+                    <Text style={s.statCardEmoji}>🔥</Text>
+                    <Text style={s.statCardLabel}>Calories</Text>
+                  </View>
+                  <TextInput
+                    style={s.statCardField}
+                    placeholder="300"
+                    placeholderTextColor={C.dimmed}
+                    value={calories}
+                    onChangeText={setCalories}
+                    keyboardType="number-pad"
+                  />
+                </View>
+              </View>
+
+              {/* Date */}
+              <Text style={s.sectionLabel}>DATE</Text>
+              <View style={s.dateChipRow}>
+                {(() => {
+                  const today = new Date();
+                  const yesterday = new Date(today);
+                  yesterday.setDate(yesterday.getDate() - 1);
+                  const isToday = format(workoutDate, 'yyyy-MM-dd') === format(today, 'yyyy-MM-dd');
+                  const isYesterday = format(workoutDate, 'yyyy-MM-dd') === format(yesterday, 'yyyy-MM-dd');
+                  const isCustom = !isToday && !isYesterday;
+                  return (
+                    <>
+                      <TouchableOpacity
+                        style={[s.dateChip, isToday && s.dateChipActive]}
+                        onPress={() => { setWorkoutDate(today); setShowDatePicker(false); }}
+                      >
+                        <Text style={[s.dateChipText, isToday && s.dateChipTextActive]}>Today</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[s.dateChip, isYesterday && s.dateChipActive]}
+                        onPress={() => { setWorkoutDate(yesterday); setShowDatePicker(false); }}
+                      >
+                        <Text style={[s.dateChipText, isYesterday && s.dateChipTextActive]}>Yesterday</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[s.dateChip, isCustom && s.dateChipActive]}
+                        onPress={() => setShowDatePicker(!showDatePicker)}
+                      >
+                        <Text style={[s.dateChipText, isCustom && s.dateChipTextActive]}>
+                          {isCustom ? format(workoutDate, 'MMM d') : 'Pick date'}
+                        </Text>
+                      </TouchableOpacity>
+                    </>
+                  );
+                })()}
+              </View>
+              {showDatePicker && (
+                <DateTimePicker
+                  value={workoutDate}
+                  mode="date"
+                  display={Platform.OS === 'ios' ? 'inline' : 'default'}
+                  maximumDate={new Date()}
+                  onChange={(_, date) => {
+                    setShowDatePicker(Platform.OS === 'ios');
+                    if (date) setWorkoutDate(date);
+                  }}
+                  style={{ backgroundColor: C.card }}
+                />
+              )}
+
+              {!isEditMode && (
+                <>
+                  {/* Photo */}
+                  <Text style={s.sectionLabel}>PHOTO (optional)</Text>
+                  <TouchableOpacity style={s.mediaPicker} onPress={handlePickMedia} activeOpacity={0.8}>
+                    {mediaUri ? (
+                      <Image source={{ uri: mediaUri }} style={s.mediaPreview} resizeMode="cover" />
+                    ) : (
+                      <View style={s.mediaPlaceholder}>
+                        <Text style={s.mediaIcon}>📷</Text>
+                        <Text style={s.mediaText}>Add a photo</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                  {mediaUri && (
+                    <TouchableOpacity style={s.removeMedia} onPress={() => setMediaUri(null)}>
+                      <Text style={s.removeMediaText}>Remove photo</Text>
+                    </TouchableOpacity>
+                  )}
+                </>
+              )}
+
+              {/* Caption */}
+              <Text style={s.sectionLabel}>CAPTION (optional)</Text>
+              <TextInput
+                style={s.captionInput}
+                placeholder="Describe your workout..."
+                placeholderTextColor={C.dimmed}
+                value={caption}
+                onChangeText={setCaption}
+                multiline
+                numberOfLines={3}
+              />
+
+            </>
           )}
 
-          {/* Caption */}
-          <Text style={s.sectionLabel}>CAPTION (optional)</Text>
-          <TextInput
-            style={s.captionInput}
-            placeholder="Describe your workout..."
-            placeholderTextColor={C.dimmed}
-            value={caption}
-            onChangeText={setCaption}
-            multiline
-            numberOfLines={3}
-          />
-
-          {/* Save */}
+        </ScrollView>)}
+        <View style={s.footer}>
           <TouchableOpacity
-            style={[s.saveBigBtn, saving && { opacity: 0.5 }]}
+            style={[s.saveBigBtn, (saving || !activityType) && { opacity: 0.5 }]}
             onPress={handleSave}
-            disabled={saving}
+            disabled={saving || !activityType}
             activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: saving || !activityType, busy: saving }}
           >
             {saving
-              ? <ActivityIndicator color="#000" />
-              : <Text style={s.saveBigBtnText}>Save workout 💪</Text>
+              ? <ActivityIndicator color={C.onPrimary} accessibilityLabel="Saving workout" />
+              : <Text style={s.saveBigBtnText}>{awaitingConfirmation ? 'Retry save' : isEditMode ? 'Save changes' : 'Save workout'}</Text>
             }
           </TouchableOpacity>
-
-        </ScrollView>
+        </View>
       </KeyboardAvoidingView>
 
       {showSuccess && (
-        <Animated.View style={[s.successOverlay, { opacity: successOpacity }]}>
+        <Animated.View style={[s.successOverlay, { opacity: successOpacity }]} accessibilityViewIsModal>
           <Animated.View style={[s.successCard, { transform: [{ scale: successScale }] }]}>
             <View style={s.successIconCircle}>
               <Text style={s.successIconText}>✓</Text>
             </View>
-            <Text style={s.successTitle}>Workout logged! 💪</Text>
-            <Text style={s.successSub}>Keep that streak going!</Text>
+            <Text style={s.successTitle} accessibilityRole="header">{isEditMode ? 'Workout updated' : 'Workout saved'}</Text>
+            {!!streakReceipt && <Text style={s.successSub}>{streakReceipt}</Text>}
+            {!!successMessage && <Text style={s.successSub} accessibilityLiveRegion="polite">{successMessage}</Text>}
+            {!!cooperativeGoal && !!selectedChallengeId && (
+              <TouchableOpacity
+                style={s.saveBigBtn}
+                onPress={() => navigation.popTo('ChallengeDetail', { challengeId: selectedChallengeId })}
+                accessibilityRole="button"
+              >
+                <Text style={s.saveBigBtnText}>View team progress</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity style={cooperativeGoal ? s.doneLink : s.saveBigBtn} onPress={() => navigation.goBack()} accessibilityRole="button">
+              <Text style={cooperativeGoal ? s.detailsToggleText : s.saveBigBtnText}>Done</Text>
+            </TouchableOpacity>
           </Animated.View>
         </Animated.View>
       )}
@@ -466,29 +590,27 @@ export default function LogWorkoutScreen() {
 }
 
 const s = StyleSheet.create({
+  detailsToggle: { minHeight: 44, justifyContent: 'center', paddingVertical: 8, marginTop: 8 },
+  detailsToggleText: { color: C.primary, fontFamily: F.bold, fontSize: 14 },
   container: { flex: 1, backgroundColor: C.bg },
+  form: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 22,
     paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
   },
   cancelText: { color: C.muted, fontSize: 15, fontWeight: '600', fontFamily: F.medium },
-  title: { fontSize: 17, fontWeight: '800', fontFamily: F.disp, color: C.text },
-  saveBtn: {
-    backgroundColor: C.primary,
-    borderRadius: 9,
-    paddingHorizontal: 16,
-    paddingVertical: 7,
-    minWidth: 60,
-    alignItems: 'center',
-  },
-  saveBtnText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 14 },
+  headerAction: { minHeight: 44, justifyContent: 'center' },
+  title: { flex: 1, fontSize: 20, fontFamily: F.disp, color: C.text },
+  destination: { borderLeftWidth: 3, borderLeftColor: C.primary, paddingLeft: 12, gap: 4 },
+  destinationTitle: { color: C.text, fontFamily: F.bold, fontSize: 16 },
+  destinationNote: { color: C.muted, fontFamily: F.ui, fontSize: 13, lineHeight: 19 },
 
-  scroll: { padding: 20, gap: 0, paddingBottom: 60 },
+  scroll: { padding: 20 },
   sectionLabel: {
     fontSize: 10,
     fontWeight: '700',
@@ -514,7 +636,7 @@ const s = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 13,
     paddingVertical: 9,
-    minHeight: 42,
+    minHeight: 44,
   },
   activityBtnActive: {
     borderColor: C.primary + '50',
@@ -522,6 +644,12 @@ const s = StyleSheet.create({
   },
   activityEmoji: { fontSize: 16 },
   activityName: { fontSize: 13, fontWeight: '600', fontFamily: F.medium, color: C.muted },
+
+  streakFields: { marginTop: 18, gap: 7 },
+  streakHeading: { color: C.primarySoft, fontFamily: F.disp, fontSize: 18 },
+  streakHint: { color: C.warmMuted, fontFamily: F.ui, fontSize: 13, lineHeight: 19 },
+  streakReady: { color: C.successSoft, fontFamily: F.bold },
+  streakRemaining: { color: C.goalAccent, fontFamily: F.medium, fontSize: 12, marginTop: 2 },
 
   statsGrid: {
     flexDirection: 'row',
@@ -576,6 +704,8 @@ const s = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     maxWidth: 200,
+    minHeight: 44,
+    justifyContent: 'center',
   },
   challengeChipActive: {
     borderColor: C.primary + '60',
@@ -635,14 +765,19 @@ const s = StyleSheet.create({
   timerUseBtnText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 14 },
   timerResetText: { color: C.muted, fontSize: 13, fontWeight: '600', fontFamily: F.medium },
 
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border, paddingHorizontal: 20, paddingVertical: 10 },
   saveBigBtn: {
     backgroundColor: C.primary,
     borderRadius: 14,
-    paddingVertical: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    minHeight: 50,
+    alignSelf: 'stretch',
     alignItems: 'center',
-    marginTop: 24,
+    justifyContent: 'center',
   },
-  saveBigBtnText: { color: '#000', fontSize: 16, fontWeight: '800', fontFamily: F.disp, letterSpacing: 0.2 },
+  saveBigBtnText: { color: C.onPrimary, fontSize: 16, fontFamily: F.disp, textAlign: 'center' },
+  doneLink: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
 
   successOverlay: {
     ...StyleSheet.absoluteFillObject,
@@ -654,12 +789,13 @@ const s = StyleSheet.create({
   successCard: {
     backgroundColor: '#151C24',
     borderRadius: 24,
-    padding: 36,
+    padding: 24,
     alignItems: 'center',
     gap: 8,
     borderWidth: 1.5,
     borderColor: '#22C55E40',
-    width: 260,
+    width: '88%',
+    maxWidth: 360,
   },
   successIconCircle: {
     width: 72,
@@ -674,5 +810,5 @@ const s = StyleSheet.create({
   },
   successIconText: { fontSize: 36, color: '#22C55E', fontWeight: '900', fontFamily: F.disp, lineHeight: 40 },
   successTitle: { fontSize: 20, fontWeight: '900', fontFamily: F.disp, color: '#EEF4F8' },
-  successSub: { fontSize: 14, color: '#637C8F' },
+  successSub: { fontSize: 14, lineHeight: 20, color: C.text2, textAlign: 'center', marginBottom: 6 },
 });

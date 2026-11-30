@@ -1,13 +1,11 @@
-import React, { useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, RefreshControl,
-  TouchableOpacity, StatusBar, Animated as RNAnimated,
+  TouchableOpacity, StatusBar, Share, Platform, DeviceEventEmitter,
 } from 'react-native';
-import ReAnimated, {
-  useSharedValue, withRepeat, withSequence, withTiming, useAnimatedStyle,
-} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { format, subDays } from 'date-fns';
 import type { CompositeNavigationProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -19,50 +17,75 @@ type HomeNavProp = CompositeNavigationProp<
 >;
 import { useAuth } from '../hooks/useAuth';
 import { useWorkoutFeed } from '../hooks/useWorkoutFeed';
+import { useCooperativeProgress } from '../hooks/useCooperativeProgress';
+import { CooperativeGoalCard } from '../components/CooperativeGoalCard';
+import { HomeWelcome } from '../components/HomeWelcome';
+import { DailyStreakGoal } from '../components/DailyStreakGoal';
+import { useDailyStreakProgress } from '../hooks/useDailyStreakProgress';
+import { dailyGoalReason, NATIVE_ACTIVITY_SYNCED } from '../lib/dailyStreak';
+import { HomeHealthConnect } from '../components/HomeHealthConnect';
+import { SyncedWorkoutDay } from '../components/SyncedWorkoutDay';
 import { useStreaks } from '../hooks/useStreaks';
+import { usePremium } from '../hooks/usePremium';
 import { useFitnessChallenges } from '../hooks/useFitnessChallenges';
 import { useLeaderboard } from '../hooks/useLeaderboard';
 import { useLeague } from '../hooks/useLeague';
 import { LEAGUE_TIER_META } from '../types/database';
-import type { WorkoutComment, LeagueTier } from '../types/database';
+import type { WorkoutPost, LeagueTier } from '../types/database';
 import WorkoutPostCard from '../components/WorkoutPostCard';
+import UpgradeModal from '../components/UpgradeModal';
 import ChallengeCard from '../components/ChallengeCard';
 import StreakMilestoneCard from '../components/StreakMilestoneCard';
 import type { MilestoneItem } from '../components/StreakMilestoneCard';
 import { WorkoutPostSkeleton } from '../components/SkeletonPulse';
-import { Share } from 'react-native';
 import { supabase } from '../lib/supabase';
-import { getInitials } from '../lib/utils';
+import { formatChallengeInvite, getInitials } from '../lib/utils';
+import { leagueWeek, toLocalDate } from '../lib/dateUtils';
+import { promptStreakFreeze } from '../lib/streakFreeze';
 import { C, F } from '../theme';
 
+const ACTIVITY_PAGE_SIZE = 5;
+
 export default function HomeScreen() {
-  const { profile } = useAuth();
+  const { profile, refreshProfile } = useAuth();
   const navigation = useNavigation<HomeNavProp>();
-  const { feed, loading, feedError, fetchFeed, toggleReaction, fetchComments, addComment, deleteWorkout } = useWorkoutFeed(profile?.id ?? '');
+  const social = useWorkoutFeed(profile?.id ?? '');
+  const { feed, loading, feedError, fetchFeed } = social;
+  const [dayHistory, setDayHistory] = React.useState<string[]>([]);
+  const synced = useWorkoutFeed(profile?.id ?? '', { syncedThrough: dayHistory[dayHistory.length - 1] ?? null });
+  const fetchSynced = synced.fetchFeed;
+  const earlierDay = synced.earlierDay;
   const { myChallenges, refresh: refreshChallenges } = useFitnessChallenges(profile?.id ?? '');
-  const { streak } = useStreaks(profile?.id ?? '');
+  const { streak, frozenToday, freezeOffer, freezeStreak, refreshStreak } = useStreaks(profile?.id ?? '', {
+    loadOnMount: false, withFreezeOffers: true,
+  });
+  const { today, activity, error: progressError, refresh: refreshProgress } = useDailyStreakProgress(profile?.id ?? '', refreshStreak);
+  const { isPro, isAlphaPro, billingAvailable, offering, purchase, restore } = usePremium(profile?.id ?? '');
+  const [upgradeVisible, setUpgradeVisible] = React.useState(false);
+  const shownRecovery = React.useRef<string | null>(null);
+  const openFreeze = useCallback(() => {
+    if (freezeOffer) promptStreakFreeze(freezeOffer, () => freezeStreak(freezeOffer));
+  }, [freezeOffer, freezeStreak]);
+  useFocusEffect(useCallback(() => {
+    if (freezeOffer?.kind !== 'recover' || !profile?.id) return;
+    const recovery = `${profile.id}:${freezeOffer.firstDate}`;
+    if (shownRecovery.current === recovery) return;
+    shownRecovery.current = recovery;
+    openFreeze();
+  }, [freezeOffer, openFreeze, profile?.id]));
   const { rival, rivalDiff, fetchWeekly } = useLeaderboard(profile?.id ?? '');
   const { myTier, myRank, members: leagueMembers } = useLeague(profile?.id ?? '');
   const tierMeta = LEAGUE_TIER_META[myTier as LeagueTier];
-  const currentDayOfWeek = new Date().getDay();
-  const daysUntilSunday = currentDayOfWeek === 0 ? 7 : 7 - currentDayOfWeek;
-  const fadeAnim = useRef(new RNAnimated.Value(0)).current;
+  const now = new Date();
+  const daysLeft = leagueWeek(now).daysLeft;
+  const firstName = profile?.full_name?.trim().split(/\s+/)[0] || profile?.username;
+  const hours = now.getHours();
+  const greeting = hours < 12 ? 'Good morning' : hours < 18 ? 'Good afternoon' : 'Good evening';
   const [milestones, setMilestones] = React.useState<MilestoneItem[]>([]);
-
-  const streakGlowOpacity = useSharedValue(0.06);
-  useEffect(() => {
-    streakGlowOpacity.value = withRepeat(
-      withSequence(
-        withTiming(0.18, { duration: 1800 }),
-        withTiming(0.06, { duration: 1800 }),
-      ),
-      -1,
-      false,
-    );
-  }, []);
-  const streakGlowStyle = useAnimatedStyle(() => ({
-    opacity: streakGlowOpacity.value,
-  }));
+  const [visibleActivity, setVisibleActivity] = React.useState(ACTIVITY_PAGE_SIZE);
+  const [showHistory, setShowHistory] = React.useState(false);
+  const historyOnly = !!feed.length && Date.parse(feed[0].posted_at) < subDays(now, 30).getTime();
+  const historyHidden = historyOnly && !showHistory;
 
   const fetchMilestones = useCallback(async () => {
     if (!profile?.id) return;
@@ -70,26 +93,26 @@ export default function HomeScreen() {
       .from('challenge_participants')
       .select('challenge_id')
       .eq('user_id', profile.id);
-    if (!parts || parts.length === 0) return;
-
-    const { data: peers } = await supabase
-      .from('challenge_participants')
-      .select('user_id')
-      .in('challenge_id', parts.map(p => p.challenge_id))
-      .neq('user_id', profile.id);
-
-    if (!peers || peers.length === 0) return;
-    const peerIds = [...new Set(peers.map(p => p.user_id))];
+    if (!parts) return;
+    if (parts.length === 0) {
+      setMilestones(current => current.length ? [] : current);
+      return;
+    }
 
     const { data } = await supabase
       .from('streak_milestones')
-      .select('*, profile:profiles(id, username, full_name)')
-      .in('user_id', peerIds)
+      .select('*, profile:profiles!inner(id, username, full_name, memberships:challenge_participants!inner())')
+      .in('profile.memberships.challenge_id', parts.map(p => p.challenge_id))
+      .neq('user_id', profile.id)
       .gte('achieved_at', new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString())
       .order('achieved_at', { ascending: false })
       .limit(5);
 
     if (!data) return;
+    if (!data.length) {
+      setMilestones(current => current.length ? [] : current);
+      return;
+    }
 
     const milestoneIds = data.map((m: any) => m.id);
     const [{ data: allReactions }] = await Promise.all([
@@ -125,100 +148,140 @@ export default function HomeScreen() {
   }, [streak, profile]);
 
   useEffect(() => {
-    fetchFeed();
     fetchWeekly();
     fetchMilestones();
-    RNAnimated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
-  }, [fetchMilestones, fetchFeed, fetchWeekly]);
+  }, [fetchMilestones, fetchWeekly]);
+
+  useEffect(() => {
+    setDayHistory(current => current.length ? [] : current);
+    setVisibleActivity(ACTIVITY_PAGE_SIZE);
+    setShowHistory(false);
+  }, [profile?.id]);
+  useFocusEffect(useCallback(() => { void fetchFeed(); }, [fetchFeed]));
+  useFocusEffect(useCallback(() => {
+    void fetchSynced();
+    const listener = DeviceEventEmitter.addListener(NATIVE_ACTIVITY_SYNCED, (owner: string) => {
+      if (owner === profile?.id) void fetchSynced();
+    });
+    return () => listener.remove();
+  }, [fetchSynced, profile?.id]));
+
+  const yesterday = toLocalDate(subDays(now, 1));
+  const walkingKmYesterday = synced.feed.reduce((km, post) =>
+    km + (post.workout_date === yesterday && post.activity_type === 'walk' ? post.distance_km ?? 0 : 0), 0);
+  const cooperative = myChallenges.find(c =>
+    !!c.cooperative_goal_days && c.status !== 'completed' && c.start_date <= today && today <= c.end_date
+  );
+  const cooperativeGoal = cooperative?.cooperative_goal_days;
+  const goalProgress = useCooperativeProgress(cooperative?.id, profile?.id, today);
+  const refreshGoal = goalProgress.refresh;
+  const team = cooperative && cooperativeGoal ? {
+    checkedInToday: goalProgress.checkedInToday === true,
+    personalGoalComplete: (goalProgress.players?.find(player => player.user_id === profile?.id)?.active_days ?? 0) >= cooperativeGoal,
+    onLog: () => navigation.navigate('LogWorkout', {
+      challengeId: cooperative.id, challengeName: cooperative.name, cooperativeGoal,
+      challengeDates: { start: cooperative.start_date, end: cooperative.end_date },
+    }),
+    onOpen: () => navigation.navigate('ChallengeDetail', { challengeId: cooperative.id }),
+  } : undefined;
 
   const onRefresh = useCallback(async () => {
-    await Promise.all([fetchFeed(), refreshChallenges(), fetchWeekly(), fetchMilestones()]);
-  }, [fetchFeed, refreshChallenges, fetchWeekly, fetchMilestones]);
+    await Promise.all([fetchFeed(), fetchSynced(), refreshChallenges(), fetchWeekly(), fetchMilestones(), refreshProfile(), refreshGoal(), refreshProgress()]);
+  }, [fetchFeed, fetchSynced, refreshChallenges, fetchWeekly, fetchMilestones, refreshProfile, refreshGoal, refreshProgress]);
 
-  const activeChallenges = myChallenges.filter(c => c.status === 'active').slice(0, 3);
+  const activeChallenges = myChallenges.filter(c => c.status === 'active' && c.id !== cooperative?.id).slice(0, 3);
+  const renderWorkout = (post: WorkoutPost, actions: typeof social) => (
+    <WorkoutPostCard post={post} compact currentUserId={profile?.id}
+      onReact={actions.toggleReaction} onFetchComments={actions.fetchComments} onAddComment={actions.addComment}
+      onEdit={item => navigation.navigate('LogWorkout', { editWorkout: item })}
+      onDelete={async id => {
+        const result = await actions.deleteWorkout(id);
+        void refreshProgress();
+        return result;
+      }} onBlock={actions.fetchFeed} />
+  );
 
-  const streakToNext = streak ? 10 - (streak.current_streak % 10) : 0;
-  const streakMilestone = streak ? Math.ceil(streak.current_streak / 10) * 10 : 0;
-  const streakProgress = streak ? (streak.current_streak % 10) / 10 * 100 : 0;
-
-  const listHeader = useMemo(() => (
+  const listHeader = (
     <>
-      {streak && streak.current_streak > 0 && (
-        <View style={{ position: 'relative', marginBottom: 14 }}>
-          <ReAnimated.View style={[
-            {
-              position: 'absolute',
-              top: -6, left: -6, right: -6, bottom: -6,
-              borderRadius: 28,
-              backgroundColor: '#F97316',
-            },
-            streakGlowStyle,
-          ]} />
-          <View style={[s.streakHero, { marginBottom: 0 }]}>
-            <View style={s.streakHeroTop}>
-              <View style={s.streakHeroLeft}>
-                <Text style={s.streakHeroNumber}>{streak.current_streak}</Text>
-                <Text style={s.streakHeroUnit}>day streak</Text>
-                {streak.longest_streak > 0 && (
-                  <Text style={s.streakHeroBest}>Personal best · {streak.longest_streak} days</Text>
-                )}
-              </View>
-              <TouchableOpacity style={s.streakShareBtn} onPress={handleShare} accessibilityLabel="Share your streak" accessibilityRole="button">
-                <Text style={s.streakShareText}>📤  Share</Text>
-              </TouchableOpacity>
+      <HomeWelcome
+        streak={streak}
+        goalReason={dailyGoalReason(activity)}
+        firstName={firstName}
+        frozen={frozenToday}
+        today={today}
+        yesterday={yesterday}
+        walkingKmYesterday={walkingKmYesterday}
+        onLog={() => navigation.navigate('LogWorkout')}
+        onWeek={() => navigation.navigate('WeeklyRecap', { week: 'current' })}
+        onShare={handleShare}
+        team={team}
+      >
+        <DailyStreakGoal activity={activity} secured={streak?.last_active_date === today}
+          error={progressError} onRetry={refreshProgress}>
+          {Platform.OS === 'android' && profile?.id && <HomeHealthConnect key={profile.id} userId={profile.id} />}
+        </DailyStreakGoal>
+        {freezeOffer && (
+          <TouchableOpacity style={s.streakAction} onPress={openFreeze} accessibilityRole="button">
+            <View style={s.streakActionCopy}>
+              <Text style={s.streakActionTitle}>{freezeOffer.kind === 'recover' ? 'Restore your streak' : 'Protect today’s streak'}</Text>
+              <Text style={s.streakActionCaption}>{freezeOffer.credits} {freezeOffer.credits === 1 ? 'freeze' : 'freezes'} available</Text>
             </View>
-            <View style={s.streakProgress}>
-              <View style={[s.streakProgressFill, { width: `${Math.min(100, streakProgress)}%` as any }]} />
-            </View>
-            <View style={s.streakProgressRow}>
-              <Text style={s.streakProgressLabel}>
-                <Text style={s.streakProgressToNext}>{streakToNext}</Text>
-                {` days to ${streakMilestone}-day milestone`}
-              </Text>
-              <Text style={s.streakMilestoneRight}>{streakMilestone} 🔥</Text>
-            </View>
+            <Text style={s.streakActionTitle} accessible={false}>›</Text>
+          </TouchableOpacity>
+        )}
+        {team && cooperative && cooperativeGoal && (
+          <View style={s.teamGoal}>
+            <CooperativeGoalCard
+              name={cooperative.name}
+              players={goalProgress.players}
+              error={goalProgress.error}
+              userId={profile?.id ?? ''}
+              goal={cooperativeGoal}
+              onRetry={goalProgress.refresh}
+              onOpen={!team.checkedInToday && !team.personalGoalComplete ? team.onOpen : undefined}
+              onInvite={() => Share.share({ message: formatChallengeInvite(cooperative.name, cooperative.invite_code) })}
+            />
           </View>
-        </View>
-      )}
-
-      {streak && streak.current_streak === 0 && (
-        <TouchableOpacity style={s.streakStart} onPress={() => navigation.navigate('LogWorkout')} activeOpacity={0.85}>
-          <Text style={s.streakStartTitle}>Start your streak today! 🔥</Text>
-          <Text style={s.streakStartSub}>Log one workout to begin your journey.</Text>
+        )}
+      </HomeWelcome>
+      {!isPro && (
+        <TouchableOpacity style={s.streakAction} onPress={() => setUpgradeVisible(true)} accessibilityRole="button">
+          <View style={s.streakActionCopy}>
+            <Text style={s.streakActionTitle}>{billingAvailable ? 'Go Pro' : 'About Pro'}</Text>
+            <Text style={s.streakActionCaption}>Protect your streak and host bigger challenges</Text>
+          </View>
+          <Text style={s.streakActionTitle} accessible={false}>›</Text>
         </TouchableOpacity>
       )}
-
-      {leagueMembers.length > 0 && myRank !== null && (
-        <TouchableOpacity style={[s.banner, { borderColor: (tierMeta?.color ?? '#B45309') + '30' }]} onPress={() => navigation.navigate('Leaderboard')} activeOpacity={0.85}>
-          <View style={[s.bannerIcon, { backgroundColor: (tierMeta?.color ?? '#B45309') + '18' }]}>
-            <Text style={{ fontSize: 22 }}>{tierMeta?.emoji ?? '🥉'}</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[s.bannerTitle, { color: tierMeta?.color ?? '#B45309' }]}>#{myRank} in {tierMeta?.label} League</Text>
-            <Text style={s.bannerSub}>{daysUntilSunday} days left · {leagueMembers.length} competitors</Text>
-          </View>
-          <Text style={s.bannerChev}>›</Text>
-        </TouchableOpacity>
+      {upgradeVisible && (
+        <UpgradeModal visible onClose={() => setUpgradeVisible(false)} offering={offering}
+          isAlphaPro={isAlphaPro} billingAvailable={billingAvailable} onPurchase={purchase} onRestore={restore} />
       )}
-
-      {rival && (
-        <TouchableOpacity style={[s.banner, { borderColor: C.primary + '25' }]} onPress={() => navigation.navigate('Leaderboard')} activeOpacity={0.85}>
-          <View style={[s.bannerIcon, { backgroundColor: C.primary + '14' }]}>
-            <Text style={{ fontSize: 22 }}>🎯</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.bannerTitle}>{rival.full_name ?? rival.username} is {rivalDiff} pts ahead</Text>
-            <Text style={s.bannerSub}>Your rival this week · catch up</Text>
-          </View>
-          <Text style={s.bannerChev}>›</Text>
+      <View style={s.quickLinks}>
+        <TouchableOpacity
+          style={s.inlineAction}
+          onPress={() => navigation.navigate('ConnectDevices')}
+          accessibilityRole="button"
+        >
+          <Text style={s.devicesLabel}>Activity sources ›</Text>
         </TouchableOpacity>
-      )}
+        {!!profile?.total_points && (
+          <TouchableOpacity
+            style={s.inlineAction}
+            onPress={() => navigation.navigate('Leaderboard')}
+            accessibilityLabel={`View standings. ${profile.total_points.toLocaleString('en-US')} points`}
+            accessibilityRole="button"
+          >
+            <Text style={s.rankPts}>{profile.total_points.toLocaleString('en-US')} pts ›</Text>
+          </TouchableOpacity>
+        )}
+      </View>
 
       {activeChallenges.length > 0 && (
         <View style={s.section}>
           <View style={s.sectionHeader}>
-            <Text style={s.sectionLabel}>Active challenges</Text>
-            <TouchableOpacity onPress={() => navigation.navigate('Challenges')}>
+            <Text style={s.sectionLabel} accessibilityRole="header">Active challenges</Text>
+            <TouchableOpacity style={s.inlineAction} accessibilityRole="button" onPress={() => navigation.navigate('Challenges')}>
               <Text style={s.seeAll}>See all →</Text>
             </TouchableOpacity>
           </View>
@@ -231,6 +294,32 @@ export default function HomeScreen() {
             />
           ))}
         </View>
+      )}
+
+      {leagueMembers.length > 0 && myRank !== null && (
+        <TouchableOpacity style={s.banner} accessibilityRole="button" onPress={() => navigation.navigate('Leaderboard')} activeOpacity={0.85}>
+          <View style={[s.bannerIcon, { backgroundColor: (tierMeta?.color ?? '#B45309') + '18' }]}>
+            <Text style={{ fontSize: 22 }}>{tierMeta?.emoji ?? '🥉'}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.bannerTitle}>#{myRank} in {tierMeta?.label} League</Text>
+            <Text style={s.bannerSub}>{daysLeft} {daysLeft === 1 ? 'day' : 'days'} left · {leagueMembers.length} competitors</Text>
+          </View>
+          <Text style={s.chevron} accessible={false}>›</Text>
+        </TouchableOpacity>
+      )}
+
+      {rival && (
+        <TouchableOpacity style={s.banner} accessibilityRole="button" onPress={() => navigation.navigate('Leaderboard')} activeOpacity={0.85}>
+          <View style={[s.bannerIcon, { backgroundColor: C.primary + '14' }]}>
+            <Text style={{ fontSize: 22 }}>🎯</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.bannerTitle}>{rival.full_name ?? rival.username} is {rivalDiff} pts ahead</Text>
+            <Text style={s.bannerSub}>Your rival this week · catch up</Text>
+          </View>
+          <Text style={s.chevron} accessible={false}>›</Text>
+        </TouchableOpacity>
       )}
 
       {milestones.length > 0 && (
@@ -265,169 +354,135 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {!loading && feed.length > 0 && (
-        <View style={s.sectionHeader}>
-          <Text style={s.sectionLabel}>Friends feed</Text>
-        </View>
+      <SyncedWorkoutDay key={profile?.id} posts={synced.feed}
+        onEarlier={earlierDay ? () => setDayHistory(days => [...days, earlierDay]) : undefined}
+        onNewer={dayHistory.length ? () => setDayHistory(days => days.slice(0, -1)) : undefined}
+        renderWorkout={post => renderWorkout(post, synced)} />
+      {!!synced.feedError && <TouchableOpacity accessibilityRole="button" style={s.inlineAction} onPress={fetchSynced}>
+        <Text style={s.seeAll}>Couldn’t load synced activity. Try again</Text>
+      </TouchableOpacity>}
+      {dayHistory.length > 0 && !synced.loading && synced.feed.length === 0 && (
+        <TouchableOpacity accessibilityRole="button" style={s.inlineAction} onPress={() => setDayHistory([])}>
+          <Text style={s.seeAll}>Back to latest synced activity</Text>
+        </TouchableOpacity>
       )}
+      {historyOnly ? (
+        <TouchableOpacity style={s.inlineAction} accessibilityRole="button" accessibilityState={{ expanded: showHistory }}
+          onPress={() => setShowHistory(shown => !shown)}>
+          <Text style={s.seeAll}>{showHistory ? 'Hide workout history' : 'View workout history'}</Text>
+        </TouchableOpacity>
+      ) : <Text style={s.activityHeading} accessibilityRole="header">Shared workouts</Text>}
     </>
-  ), [
-    streak, streakToNext, streakMilestone, streakProgress, streakGlowStyle,
-    leagueMembers, myRank, tierMeta, daysUntilSunday,
-    rival, rivalDiff,
-    activeChallenges, milestones,
-    profile?.id, loading, feed.length,
-    navigation, handleShare,
-  ]);
+  );
 
   return (
     <SafeAreaView style={s.container} edges={['top']}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
 
-      <View style={s.header}>
-        <TouchableOpacity onPress={() => navigation.navigate('Profile')} accessibilityLabel="Go to Profile" accessibilityRole="button">
-          <View style={s.headerAvatar}>
-            <Text style={s.headerAvatarText}>
-              {getInitials(profile?.full_name ?? profile?.username)}
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        <View style={{ flex: 1, marginLeft: 12 }}>
-          <Text style={s.greeting}>
-            Hæ, {profile?.full_name?.split(' ')[0] ?? 'there'}!
-          </Text>
-          <Text style={s.subGreeting}>Ready to move today?</Text>
-        </View>
-
-        <View style={s.headerRight}>
-          {(profile?.total_points ?? 0) > 0 && (
-            <TouchableOpacity style={s.rankBadge} onPress={() => navigation.navigate('Leaderboard')}>
-              <Text style={s.rankPts}>⭐ {(profile?.total_points ?? 0).toLocaleString()}</Text>
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity style={s.logBtn} onPress={() => navigation.navigate('LogWorkout')} accessibilityLabel="Log workout" accessibilityRole="button">
-            <Text style={s.logBtnText}>+ Log</Text>
+      <FlatList
+        data={historyHidden ? [] : feed.slice(0, visibleActivity)}
+        keyExtractor={item => item.id}
+        style={s.scroll}
+        contentContainerStyle={s.list}
+        overScrollMode="never"
+        removeClippedSubviews={false}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} tintColor={C.primary} />}
+        ListHeaderComponent={
+          <>
+            <View style={s.header}>
+              <View style={s.headerCopy}>
+                <Text style={s.date}>{format(now, 'EEEE, MMMM d')}</Text>
+                <Text style={s.greeting} accessibilityRole="header">
+                  {firstName ? `${greeting}, ` : greeting}
+                  {!!firstName && <Text style={s.givenName}>{firstName}</Text>}
+                </Text>
+              </View>
+              <TouchableOpacity style={s.headerAvatar} onPress={() => navigation.navigate('Profile')} accessibilityLabel="Go to Profile" accessibilityRole="button" activeOpacity={0.75}>
+                <Text style={s.headerAvatarText}>{getInitials(profile?.full_name ?? profile?.username)}</Text>
+              </TouchableOpacity>
+            </View>
+            {listHeader}
+          </>
+        }
+        renderItem={({ item }) => renderWorkout(item, social)}
+        ListFooterComponent={!historyHidden && feed.length > visibleActivity ? (
+          <TouchableOpacity
+            style={s.moreActivity}
+            onPress={() => setVisibleActivity(count => count + ACTIVITY_PAGE_SIZE)}
+            accessibilityRole="button"
+          >
+            <Text style={s.seeAll}>Show earlier activity ↓</Text>
           </TouchableOpacity>
-        </View>
-      </View>
-
-      <RNAnimated.View style={{ flex: 1, opacity: fadeAnim }}>
-        <FlatList
-          data={feed}
-          keyExtractor={item => item.id}
-          contentContainerStyle={s.list}
-          showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} tintColor={C.primary} />}
-          ListHeaderComponent={listHeader}
-          renderItem={({ item }) => (
-            <WorkoutPostCard
-              post={item}
-              currentUserId={profile?.id}
-              onReact={toggleReaction}
-              onFetchComments={(id: string): Promise<WorkoutComment[]> => fetchComments(id)}
-              onAddComment={(id: string, text: string) => addComment(id, text)}
-              onEdit={(post) => navigation.navigate('LogWorkout', { editWorkout: post })}
-              onDelete={(postId) => deleteWorkout(postId)}
-            />
-          )}
-          ListEmptyComponent={
-            !loading ? (
-              feedError ? (
-                <View style={s.empty}>
-                  <Text style={s.emptyEmoji}>⚠️</Text>
-                  <Text style={s.emptyTitle}>Feed unavailable</Text>
-                  <Text style={s.emptyText}>{feedError}</Text>
-                </View>
-              ) : (
-                <View style={s.empty}>
-                  <Text style={s.emptyEmoji}>🏃</Text>
-                  <Text style={s.emptyTitle}>Feed is empty</Text>
-                  <Text style={s.emptyText}>
-                    Join a challenge and start logging workouts to see what your friends are up to.
-                  </Text>
-                  <TouchableOpacity style={s.emptyBtn} onPress={() => navigation.navigate('Challenges')}>
-                    <Text style={s.emptyBtnText}>Discover challenges</Text>
-                  </TouchableOpacity>
-                </View>
-              )
+        ) : null}
+        ListEmptyComponent={
+          historyHidden ? null : !loading ? (
+            feedError ? (
+              <View style={s.empty}>
+                <Text style={s.emptyTitle}>Feed unavailable</Text>
+                <Text style={s.emptyText}>{feedError}</Text>
+              </View>
             ) : (
-              <View style={{ paddingHorizontal: 16 }}>
-                {[1, 2, 3].map(k => <WorkoutPostSkeleton key={k} />)}
+              <View style={s.empty}>
+                <Text style={s.emptyTitle}>No shared workouts yet</Text>
+                <Text style={s.emptyText}>
+                  Workouts you and your groups log in StreakWar appear here.
+                </Text>
+                <TouchableOpacity style={s.emptyBtn} onPress={() => navigation.navigate('Challenges')}>
+                  <Text style={s.emptyBtnText}>Discover challenges</Text>
+                </TouchableOpacity>
               </View>
             )
-          }
-        />
-      </RNAnimated.View>
+          ) : (
+            <WorkoutPostSkeleton />
+          )
+        }
+      />
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
-  headerAvatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: C.primary + '20', borderWidth: 1.5, borderColor: C.primary + '40', alignItems: 'center', justifyContent: 'center' },
-  headerAvatarText: { fontSize: 15, fontWeight: '800', color: C.primary },
-  greeting: { fontSize: 20, fontFamily: F.disp, color: C.text, letterSpacing: -0.3 },
-  subGreeting: { fontSize: 13, color: C.muted, marginTop: 1 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  rankBadge: { backgroundColor: '#151C24', borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, alignItems: 'center', minHeight: 44, justifyContent: 'center' },
-  rankPts: { fontSize: 13, fontWeight: '900', color: C.primary },
-  logBtn: { backgroundColor: C.primary, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 11, minHeight: 44, justifyContent: 'center' },
-  logBtnText: { color: '#000', fontWeight: '800', fontSize: 14 },
-  list: { paddingHorizontal: 16, paddingBottom: 100 },
-  streakHero: {
-    backgroundColor: C.card,
-    borderWidth: 1,
-    borderColor: C.primary + '30',
-    borderRadius: 22,
-    padding: 20,
-    marginBottom: 0,
-    overflow: 'hidden',
-    shadowColor: C.primary,
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.35,
-    shadowRadius: 32,
-    elevation: 12,
+  scroll: { flex: 1, width: '100%', maxWidth: 620, alignSelf: 'center' },
+  list: { paddingHorizontal: 18, paddingBottom: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, paddingBottom: 16 },
+  headerCopy: { flex: 1, gap: 3 },
+  teamGoal: { marginTop: 12 },
+  date: { color: C.warmMuted, fontSize: 12, fontFamily: F.medium },
+  greeting: { color: C.primary, fontSize: 26, fontFamily: F.disp, letterSpacing: -0.65 },
+  givenName: { color: C.primarySoft },
+  headerAvatar: {
+    width: 44, height: 44, borderRadius: 22, backgroundColor: C.primary + '1F', borderWidth: StyleSheet.hairlineWidth,
+    borderColor: C.primary + '50', alignItems: 'center', justifyContent: 'center',
   },
-  streakHeroTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14 },
-  streakHeroLeft: { gap: 2 },
-  streakHeroNumber: { fontSize: 64, fontFamily: F.disp, color: C.primary, letterSpacing: -2, lineHeight: 60 },
-  streakHeroUnit: { fontSize: 17, fontFamily: F.bold, color: C.text },
-  streakHeroBest: { fontSize: 12.5, fontWeight: '500', color: C.text2 },
-  streakShareBtn: { borderWidth: 1, borderColor: C.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, minHeight: 44, justifyContent: 'center' },
-  streakShareText: { fontSize: 12, fontWeight: '700', color: C.text },
-  streakProgress: { height: 7, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 4, overflow: 'hidden', marginBottom: 8 },
-  streakProgressFill: { height: '100%' as any, backgroundColor: C.primary, borderRadius: 4 },
-  streakProgressRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  streakProgressLabel: { fontSize: 12, fontWeight: '500', color: C.text2 },
-  streakProgressToNext: { fontSize: 12, fontWeight: '700', color: C.text },
-  streakMilestoneRight: { fontSize: 12, fontWeight: '700', color: C.primary },
-  streakStart: {
-    backgroundColor: C.primary + '12',
-    borderWidth: 1.5,
-    borderColor: C.primary + '30',
-    borderRadius: 18,
-    padding: 18,
-    marginBottom: 12,
-    alignItems: 'center',
-    gap: 4,
+  headerAvatarText: { fontSize: 14, fontFamily: F.bold, color: C.primary },
+  streakAction: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, marginTop: 10,
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12,
+    backgroundColor: C.primary + '12', borderWidth: StyleSheet.hairlineWidth, borderColor: C.primary + '48',
   },
-  streakStartTitle: { fontSize: 16, fontWeight: '800', color: C.primary },
-  streakStartSub: { fontSize: 13, color: C.muted },
-  banner: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 13, paddingHorizontal: 15, marginBottom: 10, borderRadius: 16, backgroundColor: C.card, borderWidth: 1 },
+  streakActionCopy: { flex: 1, gap: 2 },
+  streakActionTitle: { color: C.primarySoft, fontFamily: F.bold, fontSize: 15 },
+  streakActionCaption: { color: C.warmMuted, fontFamily: F.medium, fontSize: 12 },
+  quickLinks: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, marginTop: 5, marginBottom: 10, paddingHorizontal: 2 },
+  inlineAction: { justifyContent: 'center', minHeight: 44 },
+  devicesLabel: { color: C.text2, fontFamily: F.bold, fontSize: 13 },
+  rankPts: { fontSize: 13, fontFamily: F.bold, color: C.muted, fontVariant: ['tabular-nums'] },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
   bannerIcon: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   bannerTitle: { fontSize: 14, fontWeight: '700', color: C.text },
   bannerSub: { fontSize: 12, color: C.text2, marginTop: 2 },
-  bannerChev: { fontSize: 22, color: C.muted },
+  chevron: { fontSize: 22, color: C.muted },
   section: { marginBottom: 8 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, marginTop: 4 },
-  sectionLabel: { fontSize: 10, fontWeight: '700', color: C.muted, letterSpacing: 1.4, textTransform: 'uppercase' },
+  sectionLabel: { fontSize: 18, fontFamily: F.bold, color: C.text, letterSpacing: -0.25 },
+  activityHeading: { fontSize: 20, color: C.text, fontFamily: F.disp, marginTop: 16, marginBottom: 5 },
+  moreActivity: { minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingVertical: 6 },
   seeAll: { fontSize: 13, color: C.primary, fontWeight: '600' },
-  empty: { alignItems: 'center', paddingTop: 48, paddingHorizontal: 32, gap: 12 },
-  emptyEmoji: { fontSize: 48 },
+  empty: { alignItems: 'flex-start', paddingVertical: 10, gap: 6 },
   emptyTitle: { fontSize: 18, fontFamily: F.disp, color: C.text },
-  emptyText: { fontSize: 14, color: C.text2, textAlign: 'center', lineHeight: 20 },
-  emptyBtn: { backgroundColor: C.primary, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 12, marginTop: 8 },
-  emptyBtnText: { color: '#000', fontWeight: '800', fontSize: 14 },
+  emptyText: { fontSize: 14, color: C.text2, lineHeight: 20 },
+  emptyBtn: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },
+  emptyBtnText: { color: C.primary, fontFamily: F.bold, fontSize: 14 },
 });

@@ -1,0 +1,27 @@
+# EAS uses this file in place of .gitignore.
+node_modules
+.expo
+dist
+.env
+.env.*
+*.log
+/ios
+/android
+GoogleService-Info.plist
+
+# Local tooling, backend sources, and design history
+/.git
+/.claude
+/.claude-flow
+/.github
+/.mcp.json
+/supabase
+/prototype
+/src/__tests__
+/docs/superpowers
+/docs/design
+/docs/*.md
+/CLAUDE.md
+/*.png
+/{,
+/({,

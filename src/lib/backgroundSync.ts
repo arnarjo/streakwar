@@ -14,15 +14,18 @@
 
 import * as BackgroundFetch from 'expo-background-fetch';
 import * as TaskManager from 'expo-task-manager';
-import { Platform } from 'react-native';
+import { DeviceEventEmitter, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import { logger } from './logger';
+import { NATIVE_ACTIVITY_SYNCED } from './dailyStreak';
 import { pollHealthConnect } from './healthConnect';
 import { syncRecentWorkouts, syncTodaySteps } from './healthKit';
+import { syncStrava } from './strava';
 
-export const BACKGROUND_SYNC_TASK = 'streakwar-health-sync';
+const BACKGROUND_SYNC_TASK = 'streakwar-health-sync';
 const USER_ID_KEY = 'streakwar_user_id';
+const nativeProvider = Platform.select({ ios: 'apple_health', android: 'health_connect' });
 
 /** Call this when the user logs in to persist their ID for background tasks */
 export async function persistUserId(userId: string) {
@@ -32,6 +35,37 @@ export async function persistUserId(userId: string) {
 /** Call this when the user logs out */
 export async function clearUserId() {
   await AsyncStorage.removeItem(USER_ID_KEY);
+}
+
+export async function isNativeHealthSyncEnabled(userId: string): Promise<boolean> {
+  if (!nativeProvider) return false;
+  const { data, error } = await supabase
+    .from('device_connections')
+    .select('is_active')
+    .eq('user_id', userId)
+    .eq('provider', nativeProvider)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.is_active === true;
+}
+
+export async function recordNativeSync(userId: string, provider = nativeProvider): Promise<void> {
+  const { error } = await supabase
+    .from('device_connections')
+    .update({ last_synced_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .eq('provider', provider)
+    .eq('is_active', true);
+  if (error) throw error;
+  DeviceEventEmitter.emit(NATIVE_ACTIVITY_SYNCED, userId);
+}
+
+export async function syncHealthConnectOnOpen(userId: string): Promise<void> {
+  if (Platform.OS !== 'android' || !await isNativeHealthSyncEnabled(userId)) return;
+  const { data } = await supabase.auth.getSession();
+  if (data.session?.user.id !== userId) return;
+  const count = await pollHealthConnect(userId);
+  if (count !== null) await recordNativeSync(userId);
 }
 
 // Define the task before any component mounts
@@ -46,29 +80,31 @@ TaskManager.defineTask(BACKGROUND_SYNC_TASK, async () => {
       const { data } = await supabase.auth.refreshSession();
       session = data.session;
     }
-    if (!session) return BackgroundFetch.BackgroundFetchResult.Failed;
+    if (session?.user.id !== userId) return BackgroundFetch.BackgroundFetchResult.Failed;
+    const stravaSync = syncStrava(userId).catch(() => 'skipped');
+    if (!await isNativeHealthSyncEnabled(userId)) return await stravaSync === 'synced'
+      ? BackgroundFetch.BackgroundFetchResult.NewData
+      : BackgroundFetch.BackgroundFetchResult.NoData;
 
     let synced = 0;
 
     if (Platform.OS === 'android') {
-      synced += await pollHealthConnect(userId);
+      const count = await pollHealthConnect(userId);
+      if (count === null) return BackgroundFetch.BackgroundFetchResult.Failed;
+      synced = count;
     } else if (Platform.OS === 'ios') {
       // Steps and recent workouts are independent — run in parallel
       const [, workoutsSynced] = await Promise.all([
         syncTodaySteps(userId),
         syncRecentWorkouts(userId),
       ]);
-      synced += workoutsSynced;
+      if (workoutsSynced === null) return BackgroundFetch.BackgroundFetchResult.Failed;
+      synced = workoutsSynced;
     }
 
-    // Always update last_synced_at to reflect that sync ran (even if 0 new workouts)
-    await supabase
-      .from('device_connections')
-      .update({ last_synced_at: new Date().toISOString() })
-      .eq('user_id', userId)
-      .in('provider', Platform.OS === 'ios' ? ['apple_health'] : ['health_connect']);
+    await recordNativeSync(userId);
 
-    return synced > 0
+    return synced > 0 || await stravaSync === 'synced'
       ? BackgroundFetch.BackgroundFetchResult.NewData
       : BackgroundFetch.BackgroundFetchResult.NoData;
   } catch (err) {

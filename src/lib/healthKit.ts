@@ -98,8 +98,8 @@ export function teardownHealthKit() {
 }
 
 /** Fetch workouts recorded in the last 7 days and sync any that are new */
-export async function syncRecentWorkouts(userId: string): Promise<number> {
-  if (Platform.OS !== 'ios' || !AppleHealthKit || _initializedUserId !== userId) return 0;
+export async function syncRecentWorkouts(userId: string): Promise<number | null> {
+  if (Platform.OS !== 'ios' || !AppleHealthKit || _initializedUserId !== userId) return null;
 
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
@@ -113,15 +113,15 @@ export async function syncRecentWorkouts(userId: string): Promise<number> {
         includeManuallyAdded: true,
       },
       async (err: any, results: any[]) => {
-        if (err || !results?.length) { resolve(0); return; }
-        const count = await syncNewWorkouts(userId, results);
-        resolve(count);
+          if (err) { resolve(null); return; }
+          if (!results?.length) { resolve(0); return; }
+          resolve(await syncNewWorkouts(userId, results).catch(() => null));
       }
     );
   });
 }
 
-async function syncNewWorkouts(userId: string, workouts: any[]): Promise<number> {
+async function syncNewWorkouts(userId: string, workouts: any[]): Promise<number | null> {
   const externalIds = workouts
     .map(w => String(w.id ?? w.sourceId ?? w.startDate))
     .filter(Boolean);
@@ -129,12 +129,13 @@ async function syncNewWorkouts(userId: string, workouts: any[]): Promise<number>
   if (!externalIds.length) return 0;
 
   // Single batch query instead of one SELECT per workout
-  const { data: existing } = await supabase
+  const { data: existing, error } = await supabase
     .from('workout_posts')
     .select('external_activity_id')
     .eq('user_id', userId)
     .eq('source', 'apple_health')
     .in('external_activity_id', externalIds);
+  if (error) return null;
 
   const existingSet = new Set(existing?.map((r: any) => r.external_activity_id) ?? []);
 
@@ -166,7 +167,7 @@ async function syncNewWorkouts(userId: string, workouts: any[]): Promise<number>
     const { error: batchErr } = await supabase.from('workout_posts').insert(toInsert);
     if (batchErr) {
       console.error('[HealthKit] batch insert failed:', batchErr.message, batchErr.code);
-      return 0;
+      return null;
     }
   }
 

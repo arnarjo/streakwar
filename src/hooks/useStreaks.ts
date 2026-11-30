@@ -2,65 +2,10 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { logger } from '../lib/logger';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { scheduleStreakReminder } from '../lib/streakNotification';
 import { toLocalDate } from '../lib/dateUtils';
+import { displayStreak, type StreakFreezeOffer } from '../lib/streakFreeze';
 import type { UserStreak } from '../types/database';
-
-/**
- * If last_active_date is 2+ days ago the streak would be broken.
- * First checks if a streak freeze is available and unused today.
- * If so, consumes the freeze instead of resetting the streak.
- * Otherwise, resets current_streak to 0 and persists the change.
- */
-export async function applyStreakDecay(data: UserStreak): Promise<UserStreak> {
-  if (!data.last_active_date || data.current_streak === 0) return data;
-
-  const today = toLocalDate(new Date());
-  const yesterdayDate = new Date();
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterday = toLocalDate(yesterdayDate);
-
-  if (data.last_active_date >= yesterday) return data; // still active
-
-  // Streak would decay — check for available freeze first
-  const { data: freezeData } = await supabase
-    .from('streak_freeze_uses')
-    .select('id')
-    .eq('user_id', data.user_id)
-    .eq('freeze_date', today)
-    .maybeSingle();
-
-  // Freeze already used today — streak is protected, nothing to do
-  if (freezeData) {
-    return data;
-  }
-
-  // Check if user has freeze credits available (via RPC)
-  const { data: freezeResult, error: freezeError } = await supabase.rpc('use_streak_freeze', {
-    p_user_id: data.user_id,
-  });
-
-  if (freezeError || !freezeResult) {
-    // No freeze available or RPC failed — reset streak
-    const { error } = await supabase
-      .from('user_streaks')
-      .update({ current_streak: 0, updated_at: new Date().toISOString() })
-      .eq('user_id', data.user_id);
-
-    if (error) {
-      logger.warn('[streak] decay DB update failed', error.message);
-    }
-
-    scheduleStreakReminder(0).catch(() => {});
-
-    return { ...data, current_streak: 0 };
-  }
-
-  // Freeze was successfully consumed — streak preserved
-  return data;
-}
-
-const MILESTONE_THRESHOLDS = [7, 14, 30, 50, 100, 365];
+import { STREAK_MILESTONE_THRESHOLDS } from '../types/database';
 
 async function recordMilestone(userId: string, count: number) {
   await supabase
@@ -68,40 +13,56 @@ async function recordMilestone(userId: string, count: number) {
     .upsert({ user_id: userId, streak_count: count }, { onConflict: 'user_id,streak_count', ignoreDuplicates: true });
 }
 
-export function useStreaks(userId: string) {
+export function useStreaks(userId: string, { loadOnMount = true, withFreezeOffers = false } = {}) {
   const [streak, setStreak] = useState<UserStreak | null>(null);
   const [freezeCredits, setFreezeCredits] = useState(0);
-  const [frozenToday, setFrozenToday] = useState(false);
+  const [freeze, setFreeze] = useState<{ userId: string; date: string } | null>(null);
+  const [offerState, setOfferState] = useState<{ userId: string; date: string; offer: StreakFreezeOffer | null } | null>(null);
+  const confirmingFreeze = useRef(false);
+  const today = toLocalDate(new Date());
+  const frozenToday = freeze?.userId === userId && freeze.date === today;
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const readSequence = useRef(0);
+  const freezeSequence = useRef(0);
+
+  const refreshStreak = useCallback(async () => {
+    if (!userId) return;
+    const request = ++readSequence.current;
+    const date = toLocalDate(new Date());
+    const [streakResult, offerResult] = await Promise.all([
+      supabase.from('user_streaks').select('*').eq('user_id', userId).maybeSingle(),
+      withFreezeOffers ? supabase.rpc('my_streak_freeze_offer', { p_today: date }) : null,
+    ]);
+    if (request !== readSequence.current) return;
+    if (streakResult.error) throw streakResult.error;
+    setStreak(streakResult.data);
+    if (offerResult) setOfferState({ userId, date, offer: offerResult.error ? null : offerResult.data });
+  }, [userId, withFreezeOffers]);
 
   const fetchFreezeState = useCallback(async () => {
+    const request = ++freezeSequence.current;
     if (!userId) return;
-    const today = toLocalDate(new Date());
-    const [{ data: profile }, { data: freeze }] = await Promise.all([
+    const [profile, used] = await Promise.all([
       supabase.from('profiles').select('streak_freeze_credits').eq('id', userId).single(),
       supabase.from('streak_freeze_uses').select('id').eq('user_id', userId).eq('freeze_date', today).maybeSingle(),
     ]);
-    setFreezeCredits(profile?.streak_freeze_credits ?? 0);
-    setFrozenToday(!!freeze);
-  }, [userId]);
+    if (request !== freezeSequence.current) return;
+    if (!profile.error) setFreezeCredits(profile.data?.streak_freeze_credits ?? 0);
+    if (!used.error) setFreeze(used.data ? { userId, date: today } : null);
+  }, [userId, today]);
+
+  const lastActiveDate = streak?.last_active_date;
+  useEffect(() => {
+    void fetchFreezeState().catch(() => logger.warn('[streak] Could not load freeze status'));
+    return () => { freezeSequence.current++; };
+  }, [fetchFreezeState, lastActiveDate]);
 
   useEffect(() => {
     if (!userId) return;
 
     let active = true;
 
-    supabase
-      .from('user_streaks')
-      .select('*')
-      .eq('user_id', userId)
-      .single()
-      .then(async ({ data }) => {
-        if (!active) return;
-        const effective = data ? await applyStreakDecay(data) : null;
-        if (active) setStreak(effective);
-      });
-
-    fetchFreezeState();
+    if (loadOnMount) void refreshStreak().catch(() => logger.warn('[streak] Could not load streak'));
 
     // Unique name per subscription so Supabase always creates a fresh channel
     // instead of reusing an already-subscribed one (which would throw).
@@ -114,12 +75,14 @@ export function useStreaks(userId: string) {
         { event: '*', schema: 'public', table: 'user_streaks', filter: `user_id=eq.${userId}` },
         (payload) => {
           if (!active) return;
-          if (payload.eventType === 'DELETE') { setStreak(null); return; }
+          readSequence.current++;
+          if (payload.eventType === 'DELETE') { setStreak(null); setOfferState(null); return; }
           const next = payload.new as UserStreak;
           const prev = payload.old as Partial<UserStreak>;
           setStreak(next);
+          if (withFreezeOffers) void refreshStreak().catch(() => logger.warn('[streak] Could not refresh freeze offer'));
           if (next.current_streak > (prev.current_streak ?? 0)) {
-            for (const t of MILESTONE_THRESHOLDS) {
+            for (const t of STREAK_MILESTONE_THRESHOLDS) {
               if (next.current_streak >= t && (prev.current_streak ?? 0) < t) {
                 recordMilestone(userId, t).catch((e) => logger.warn('[streak] recordMilestone failed', e));
               }
@@ -133,20 +96,28 @@ export function useStreaks(userId: string) {
 
     return () => {
       active = false;
+      readSequence.current++;
       supabase.removeChannel(channel).catch(() => {});
       channelRef.current = null;
     };
-  }, [userId, fetchFreezeState]);
+  }, [userId, loadOnMount, refreshStreak, withFreezeOffers]);
 
-  async function freezeStreak(): Promise<{ success: boolean; message: string }> {
-    if (!userId) return { success: false, message: 'Not logged in' };
-    const { data, error } = await supabase.rpc('use_streak_freeze', { p_user_id: userId });
-    if (error || !data) return { success: false, message: 'Could not protect streak. Try again.' };
-    await fetchFreezeState();
-    const { data: updated } = await supabase.from('user_streaks').select('*').eq('user_id', userId).single();
-    if (updated) setStreak(updated);
-    return { success: true, message: 'Streak protected for today!' };
-  }
+  const freezeStreak = useCallback(async (offer: StreakFreezeOffer): Promise<boolean> => {
+    if (!userId || confirmingFreeze.current) return false;
+    confirmingFreeze.current = true;
+    try {
+      const { data, error } = await supabase.rpc('confirm_streak_freeze', {
+        p_user_id: userId, p_today: toLocalDate(new Date()), p_first_date: offer.firstDate, p_last_date: offer.lastDate,
+      });
+      if (!error && data === true) setOfferState(null);
+      await Promise.allSettled([refreshStreak(), fetchFreezeState()]);
+      return !error && data === true;
+    } finally {
+      confirmingFreeze.current = false;
+    }
+  }, [userId, refreshStreak, fetchFreezeState]);
 
-  return { streak, freezeCredits, frozenToday, freezeStreak };
+  const freezeOffer = offerState?.userId === userId && offerState.date === today ? offerState.offer : null;
+  return { streak: streak?.user_id === userId ? displayStreak(streak) : null,
+    freezeCredits, frozenToday, freezeOffer, freezeStreak, refreshStreak };
 }

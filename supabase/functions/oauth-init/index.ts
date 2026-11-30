@@ -184,6 +184,9 @@ serve(async (req) => {
   if (!provider) {
     return new Response('Missing provider', { status: 400 });
   }
+  if (provider === 'strava') {
+    return new Response('Strava connections are currently unavailable.', { status: 503 });
+  }
 
   // Extract userId from JWT instead of query param
   const authHeader = req.headers.get('Authorization') ?? '';
