@@ -40,6 +40,9 @@
     }
   },
   "submit": {
-    "production": {}
+    "production": {},
+    "store-testing": {
+      "android": { "track": "alpha", "releaseStatus": "completed" }
+    }
   }
 }
