@@ -137,7 +137,7 @@ export default function ChallengeDetailScreen() {
 
   if (!challenge) return (
     <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }}>
-      <ActivityIndicator color={C.success ?? '#22C55E'} size="large" />
+      <ActivityIndicator color={C.success} size="large" />
     </View>
   );
 
@@ -608,14 +608,14 @@ const s = StyleSheet.create({
   shareCardBtnText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 15 },
 
   trashGrid: { padding: 16, gap: 8 },
-  trashBtn: { backgroundColor: '#151C24', borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 },
-  trashBtnText: { fontSize: 14, color: '#EEF4F8', fontWeight: '600', fontFamily: F.medium },
+  trashBtn: { backgroundColor: C.card, borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 },
+  trashBtnText: { fontSize: 14, color: C.text, fontWeight: '600', fontFamily: F.medium },
   messageList: { paddingHorizontal: 16, paddingBottom: 40 },
-  messageRow: { backgroundColor: '#1E2A35', borderRadius: 10, padding: 12, marginBottom: 6 },
-  messageSender: { fontSize: 11, color: '#F97316', fontWeight: '700', fontFamily: F.bold, marginBottom: 2 },
-  messageText: { fontSize: 14, color: '#EEF4F8' },
+  messageRow: { backgroundColor: C.cardAlt, borderRadius: 10, padding: 12, marginBottom: 6 },
+  messageSender: { fontSize: 11, color: C.primary, fontWeight: '700', fontFamily: F.bold, marginBottom: 2 },
+  messageText: { fontSize: 14, color: C.text },
   emptyBanter: { alignItems: 'center', paddingTop: 32 },
-  emptyBanterText: { fontSize: 14, color: '#4A6070', textAlign: 'center' },
+  emptyBanterText: { fontSize: 14, color: C.muted, textAlign: 'center' },
 
   shareRankBtn: {
     marginTop: 8,

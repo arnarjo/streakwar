@@ -19,7 +19,7 @@ import type { ActivityType } from '../types/database';
 import { scheduleStreakReminder } from '../lib/streakNotification';
 import { useStreaks } from '../hooks/useStreaks';
 import { format, parseISO } from 'date-fns';
-import { C, F } from '../theme';
+import { C, F, a } from '../theme';
 import { cooperativeCheckInMessage, countCooperativeWorkouts, fetchCooperativeProgress } from '../lib/cooperativeChallenge';
 import { STREAK_STEP_GOAL, STREAK_WORKOUT_MINUTES } from '../lib/dailyStreak';
 import { toLocalDate } from '../lib/dateUtils';
@@ -787,13 +787,13 @@ const s = StyleSheet.create({
     zIndex: 100,
   },
   successCard: {
-    backgroundColor: '#151C24',
+    backgroundColor: C.card,
     borderRadius: 24,
     padding: 24,
     alignItems: 'center',
     gap: 8,
     borderWidth: 1.5,
-    borderColor: '#22C55E40',
+    borderColor: a(C.success, 0.25),
     width: '88%',
     maxWidth: 360,
   },
@@ -801,14 +801,14 @@ const s = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: '#22C55E20',
+    backgroundColor: a(C.success, 0.125),
     borderWidth: 2,
-    borderColor: '#22C55E60',
+    borderColor: a(C.success, 0.375),
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
   },
-  successIconText: { fontSize: 36, color: '#22C55E', fontWeight: '900', fontFamily: F.disp, lineHeight: 40 },
-  successTitle: { fontSize: 20, fontWeight: '900', fontFamily: F.disp, color: '#EEF4F8' },
+  successIconText: { fontSize: 36, color: C.success, fontWeight: '900', fontFamily: F.disp, lineHeight: 40 },
+  successTitle: { fontSize: 20, fontWeight: '900', fontFamily: F.disp, color: C.text },
   successSub: { fontSize: 14, lineHeight: 20, color: C.text2, textAlign: 'center', marginBottom: 6 },
 });

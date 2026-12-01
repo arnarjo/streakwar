@@ -1,5 +1,6 @@
 import React, { forwardRef } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
+import { C } from '../theme';
 
 interface Props {
   challengeName: string;
@@ -14,9 +15,9 @@ interface Props {
 const ShareCard = forwardRef<View, Props>(
   ({ challengeName, renewalType, rank, score, username }, ref) => {
     const badge =
-      renewalType === 'weekly' ? { label: 'WEEKS', color: '#F97316' } :
-      renewalType === 'monthly' ? { label: 'MONTHS', color: '#F59E0B' } :
-      { label: 'CHALLENGE', color: '#8B5CF6' };
+      renewalType === 'weekly' ? { label: 'WEEKS', color: C.primary } :
+      renewalType === 'monthly' ? { label: 'MONTHS', color: C.gold } :
+      { label: 'CHALLENGE', color: C.purple };
 
     const rankLabel = rank ? `#${rank}` : '–';
 
@@ -83,23 +84,23 @@ const s = StyleSheet.create({
     borderRadius: 8, borderWidth: 1,
   },
   badgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  name: { fontSize: 22, fontWeight: '900', color: '#EEF4F8', lineHeight: 28 },
+  name: { fontSize: 22, fontWeight: '900', color: C.text, lineHeight: 28 },
   rankArea: { alignItems: 'center', paddingVertical: 8 },
   rankNum: { fontSize: 72, fontWeight: '900', lineHeight: 76 },
-  rankLabel: { fontSize: 12, fontWeight: '700', color: '#4A6070', letterSpacing: 2, marginTop: -4 },
+  rankLabel: { fontSize: 12, fontWeight: '700', color: C.muted, letterSpacing: 2, marginTop: -4 },
   statsRow: {
     flexDirection: 'row', alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.05)',
     borderRadius: 12, padding: 14,
   },
   stat: { flex: 1, alignItems: 'center' },
-  statValue: { fontSize: 16, fontWeight: '800', color: '#EEF4F8' },
-  statLabel: { fontSize: 10, color: '#4A6070', letterSpacing: 1, marginTop: 2 },
+  statValue: { fontSize: 16, fontWeight: '800', color: C.text },
+  statLabel: { fontSize: 10, color: C.muted, letterSpacing: 1, marginTop: 2 },
   statDivider: { width: 1, height: 32, backgroundColor: 'rgba(255,255,255,0.1)' },
   footer: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)',
     paddingTop: 12,
   },
-  footerBrand: { fontSize: 14, fontWeight: '900', color: '#F97316', letterSpacing: 2 },
+  footerBrand: { fontSize: 14, fontWeight: '900', color: C.primary, letterSpacing: 2 },
 });

@@ -132,8 +132,8 @@ export default function WeeklyRecapScreen() {
           </Text>
         </View>
 
-        {isCurrentWeek && myRank != null && <View style={[s.leagueCard, { borderColor: (tierMeta?.color ?? '#B45309') + '40' }]}>
-          <Text style={[s.leagueTier, { color: tierMeta?.color ?? '#B45309' }]}>
+        {isCurrentWeek && myRank != null && <View style={[s.leagueCard, { borderColor: (tierMeta?.color ?? C.bronze) + '40' }]}>
+          <Text style={[s.leagueTier, { color: tierMeta?.color ?? C.bronze }]}>
             {tierMeta?.emoji} {tierMeta?.label} League
           </Text>
           <Text style={s.leagueRank}>#{myRank} of {members.length}</Text>
@@ -143,7 +143,7 @@ export default function WeeklyRecapScreen() {
           {[
             { icon: '💪', value: workoutCount, label: 'Workouts',
               sub: `${workoutDiff === 0 ? 'Same as' : `${workoutDiff > 0 ? '↑' : '↓'} ${Math.abs(workoutDiff)} vs`} ${isCurrentWeek ? 'same days last week' : 'previous week'}`,
-              subColor: workoutDiff > 0 ? '#22C55E' : workoutDiff < 0 ? '#EF4444' : C.muted,
+              subColor: workoutDiff > 0 ? C.success : workoutDiff < 0 ? C.error : C.muted,
             },
             { icon: '👟', value: totalSteps.toLocaleString(), label: 'Steps', sub: '', subColor: C.muted },
             { icon: '⭐', value: `+${totalPts}`, label: 'Points', sub: 'during this period', subColor: C.muted },

@@ -170,5 +170,5 @@ const s = StyleSheet.create({
   emptyTitle:       { fontSize: 16, fontWeight: '700', fontFamily: F.bold, color: C.muted },
   emptyText:        { fontSize: 14, color: C.muted, textAlign: 'center', lineHeight: 20 },
   pinnedFooter:     { paddingTop: 10, marginTop: 8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)' },
-  pinnedLabel:      { fontSize: 9, fontWeight: '700', fontFamily: F.bold, color: '#637C8F', letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 8, marginLeft: 4 },
+  pinnedLabel:      { fontSize: 9, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 8, marginLeft: 4 },
 });

@@ -19,7 +19,7 @@ export function displayStreak(streak: UserStreak, now = new Date()): UserStreak 
     : streak;
 }
 
-export function confirmFreezeLabel(offer: StreakFreezeOffer) {
+function confirmFreezeLabel(offer: StreakFreezeOffer) {
   return offer.days === 1 ? 'Use 1 freeze' : `Use ${offer.days} freezes`;
 }
 
