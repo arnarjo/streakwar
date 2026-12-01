@@ -245,7 +245,7 @@ const s = StyleSheet.create({
   shareBtnText:    { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.text },
   myPtsBadge:      { backgroundColor: C.primary + '18', borderWidth: 1, borderColor: C.primary + '35', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7, alignItems: 'center' },
   myPtsNum:        { fontSize: 15, fontWeight: '900', fontFamily: F.disp, color: C.primary },
-  myPtsLabel:      { fontSize: 9, color: C.primary, fontWeight: '600', fontFamily: F.medium, marginTop: 1 },
+  myPtsLabel:      { fontSize: 11, color: C.primary, fontWeight: '600', fontFamily: F.medium, marginTop: 1 },
   scoringLink: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44, marginHorizontal: 20 },
   scoringLabel: { color: C.primary, fontSize: 13, fontFamily: F.medium },
   tabs:            { flexDirection: 'row', marginHorizontal: 16, marginBottom: 10, backgroundColor: C.card, borderRadius: 12, padding: 4, borderWidth: 1, borderColor: C.border },

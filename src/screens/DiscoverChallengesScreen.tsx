@@ -221,7 +221,7 @@ const s = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 6,
   },
-  badgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  badgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
   cardContent: { flex: 1 },
   cardName: { fontSize: 15, fontWeight: '800', color: C.text, marginBottom: 4 },
   cardMeta: { fontSize: 12, color: C.muted2 },

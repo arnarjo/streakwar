@@ -1,8 +1,8 @@
 /**
  * Background sync task
  *
- * Registers an expo-background-fetch task that runs every ~15 minutes
- * (the minimum Android allows for background work).
+ * Registers an expo-background-task task that runs at most every ~15 minutes
+ * (the OS decides the actual timing).
  *
  * On Android  → polls Health Connect for new activities
  * On iOS      → HealthKit background delivery handles this natively via
@@ -12,7 +12,7 @@
  * Register this task before the NavigationContainer mounts (in App.tsx).
  */
 
-import * as BackgroundFetch from 'expo-background-fetch';
+import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 import { DeviceEventEmitter, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -72,7 +72,7 @@ export async function syncHealthConnectOnOpen(userId: string): Promise<void> {
 TaskManager.defineTask(BACKGROUND_SYNC_TASK, async () => {
   try {
     const userId = await AsyncStorage.getItem(USER_ID_KEY);
-    if (!userId) return BackgroundFetch.BackgroundFetchResult.NoData;
+    if (!userId) return BackgroundTask.BackgroundTaskResult.Success;
 
     // JWT may have expired in background — refresh before making authenticated DB calls
     let { data: { session } } = await supabase.auth.getSession();
@@ -80,58 +80,49 @@ TaskManager.defineTask(BACKGROUND_SYNC_TASK, async () => {
       const { data } = await supabase.auth.refreshSession();
       session = data.session;
     }
-    if (session?.user.id !== userId) return BackgroundFetch.BackgroundFetchResult.Failed;
+    if (session?.user.id !== userId) return BackgroundTask.BackgroundTaskResult.Failed;
     const stravaSync = syncStrava(userId).catch(() => 'skipped');
-    if (!await isNativeHealthSyncEnabled(userId)) return await stravaSync === 'synced'
-      ? BackgroundFetch.BackgroundFetchResult.NewData
-      : BackgroundFetch.BackgroundFetchResult.NoData;
-
-    let synced = 0;
+    if (!await isNativeHealthSyncEnabled(userId)) {
+      await stravaSync;
+      return BackgroundTask.BackgroundTaskResult.Success;
+    }
 
     if (Platform.OS === 'android') {
-      const count = await pollHealthConnect(userId);
-      if (count === null) return BackgroundFetch.BackgroundFetchResult.Failed;
-      synced = count;
+      if (await pollHealthConnect(userId) === null) return BackgroundTask.BackgroundTaskResult.Failed;
     } else if (Platform.OS === 'ios') {
       // Steps and recent workouts are independent — run in parallel
       const [, workoutsSynced] = await Promise.all([
         syncTodaySteps(userId),
         syncRecentWorkouts(userId),
       ]);
-      if (workoutsSynced === null) return BackgroundFetch.BackgroundFetchResult.Failed;
-      synced = workoutsSynced;
+      if (workoutsSynced === null) return BackgroundTask.BackgroundTaskResult.Failed;
     }
 
     await recordNativeSync(userId);
-
-    return synced > 0 || await stravaSync === 'synced'
-      ? BackgroundFetch.BackgroundFetchResult.NewData
-      : BackgroundFetch.BackgroundFetchResult.NoData;
+    await stravaSync;
+    return BackgroundTask.BackgroundTaskResult.Success;
   } catch (err) {
     logger.warn('[BackgroundSync] task error:', err);
-    return BackgroundFetch.BackgroundFetchResult.Failed;
+    return BackgroundTask.BackgroundTaskResult.Failed;
   }
 });
 
-/** Register the background fetch task – call once at app startup */
+// taskType of expo-background-task's consumer (ios / android)
+const BACKGROUND_TASK_TYPES = ['backgroundTask', 'expo-background-task'];
+
+/** Register the background task – call once at app startup */
 export async function registerBackgroundSync(): Promise<void> {
   try {
-    const status = await BackgroundFetch.getStatusAsync();
-    if (
-      status === BackgroundFetch.BackgroundFetchStatus.Restricted ||
-      status === BackgroundFetch.BackgroundFetchStatus.Denied
-    ) {
-      return;
-    }
-
-    const isRegistered = await TaskManager.isTaskRegisteredAsync(BACKGROUND_SYNC_TASK);
-    if (!isRegistered) {
-      await BackgroundFetch.registerTaskAsync(BACKGROUND_SYNC_TASK, {
-        minimumInterval: 15 * 60, // 15 minutes
-        stopOnTerminate: false,   // keep running after app is closed (Android)
-        startOnBoot: true,        // restart on device reboot (Android)
-      });
-    }
+    // Installs from before v34 hold this task under expo-background-fetch, which no longer runs it.
+    const tasks = await TaskManager.getRegisteredTasksAsync();
+    const old = tasks.find(t => t.taskName === BACKGROUND_SYNC_TASK && !BACKGROUND_TASK_TYPES.includes(t.taskType));
+    if (old) await TaskManager.unregisterTaskAsync(BACKGROUND_SYNC_TASK);
+  } catch (err) {
+    logger.warn('[BackgroundSync] legacy cleanup failed:', err);
+  }
+  try {
+    if (await BackgroundTask.getStatusAsync() === BackgroundTask.BackgroundTaskStatus.Restricted) return;
+    await BackgroundTask.registerTaskAsync(BACKGROUND_SYNC_TASK, { minimumInterval: 15 });
   } catch (err) {
     logger.warn('[BackgroundSync] register failed:', err);
   }
@@ -142,7 +133,7 @@ export async function unregisterBackgroundSync(): Promise<void> {
   try {
     const isRegistered = await TaskManager.isTaskRegisteredAsync(BACKGROUND_SYNC_TASK);
     if (isRegistered) {
-      await BackgroundFetch.unregisterTaskAsync(BACKGROUND_SYNC_TASK);
+      await BackgroundTask.unregisterTaskAsync(BACKGROUND_SYNC_TASK);
     }
   } catch (err) {
     logger.warn('[BackgroundSync] unregister failed:', err);

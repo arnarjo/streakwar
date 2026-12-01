@@ -42,7 +42,7 @@
     "android": {
       "package": "is.streakwar.app",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 33,
+      "versionCode": 34,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#101316"
@@ -88,10 +88,6 @@
         }
       ],
       [
-        "expo-background-fetch",
-        {}
-      ],
-      [
         "expo-task-manager",
         {}
       ],
@@ -122,7 +118,8 @@
             "targetSdkVersion": 36
           }
         }
-      ]
+      ],
+      "expo-background-task"
     ],
     "owner": "fitbet",
     "extra": {

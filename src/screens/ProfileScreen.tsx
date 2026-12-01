@@ -478,7 +478,7 @@ const s = StyleSheet.create({
   proBadgeText: { fontSize: 11, fontWeight: '800', fontFamily: F.disp, color: C.primary, letterSpacing: 1 },
   upgradeBtn: { minHeight: 44, flexShrink: 1, justifyContent: 'center', paddingHorizontal: 8 },
   upgradeBtnText: { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.primary },
-  sectionLabel: { fontSize: 10, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 11 },
+  sectionLabel: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 11 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 11 },
   editLink: { color: C.primary, fontSize: 13, fontWeight: '700', fontFamily: F.bold },
 

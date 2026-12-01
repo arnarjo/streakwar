@@ -1,19 +1,27 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { defineTask } from 'expo-task-manager';
+import { defineTask, getRegisteredTasksAsync, unregisterTaskAsync } from 'expo-task-manager';
+import { registerTaskAsync } from 'expo-background-task';
 import { DeviceEventEmitter } from 'react-native';
 import { NATIVE_ACTIVITY_SYNCED } from '../lib/dailyStreak';
 import { pollHealthConnect } from '../lib/healthConnect';
 import { supabase } from '../lib/supabase';
-import { syncHealthConnectOnOpen } from '../lib/backgroundSync';
+import { registerBackgroundSync, syncHealthConnectOnOpen } from '../lib/backgroundSync';
 import { syncStrava } from '../lib/strava';
 
 jest.mock('react-native', () => ({
   DeviceEventEmitter: { emit: jest.fn() },
   Platform: { OS: 'android', select: (choices: { android: string }) => choices.android },
 }));
-jest.mock('expo-task-manager', () => ({ defineTask: jest.fn() }));
-jest.mock('expo-background-fetch', () => ({
-  BackgroundFetchResult: { NoData: 1, NewData: 2, Failed: 3 },
+jest.mock('expo-task-manager', () => ({
+  defineTask: jest.fn(),
+  getRegisteredTasksAsync: jest.fn(),
+  unregisterTaskAsync: jest.fn(),
+}));
+jest.mock('expo-background-task', () => ({
+  BackgroundTaskResult: { Success: 1, Failed: 2 },
+  BackgroundTaskStatus: { Restricted: 1, Available: 2 },
+  getStatusAsync: jest.fn().mockResolvedValue(2),
+  registerTaskAsync: jest.fn(),
 }));
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn() }));
 jest.mock('../lib/healthConnect', () => ({ pollHealthConnect: jest.fn() }));
@@ -33,10 +41,27 @@ beforeEach(() => {
   (syncStrava as jest.Mock).mockResolvedValue('skipped');
 });
 
+it('moves a task left by expo-background-fetch over to expo-background-task', async () => {
+  (getRegisteredTasksAsync as jest.Mock).mockResolvedValue([{ taskName: 'streakwar-health-sync', taskType: 'backgroundFetch' }]);
+  await registerBackgroundSync();
+  expect(unregisterTaskAsync).toHaveBeenCalledWith('streakwar-health-sync');
+  expect(registerTaskAsync).toHaveBeenCalledWith('streakwar-health-sync', { minimumInterval: 15 });
+});
+
+it('keeps an already moved task and still registers when the task list fails', async () => {
+  (getRegisteredTasksAsync as jest.Mock).mockResolvedValue([{ taskName: 'streakwar-health-sync', taskType: 'expo-background-task' }]);
+  await registerBackgroundSync();
+  expect(unregisterTaskAsync).not.toHaveBeenCalled();
+
+  (getRegisteredTasksAsync as jest.Mock).mockRejectedValue(new Error('native'));
+  await registerBackgroundSync();
+  expect(registerTaskAsync).toHaveBeenCalledTimes(2);
+});
+
 it('does not read a device when the stored account and session disagree', async () => {
   getSession.mockResolvedValue({ data: { session: { user: { id: 'user-2' } } } });
 
-  expect(await runBackgroundSync()).toBe(3);
+  expect(await runBackgroundSync()).toBe(2);
   expect(from).not.toHaveBeenCalled();
   expect(pollHealthConnect).not.toHaveBeenCalled();
 });
@@ -63,7 +88,7 @@ it('syncs Strava in the background without requiring Health Connect', async () =
     maybeSingle: jest.fn().mockResolvedValue({ data: null, error: null }),
   });
   (syncStrava as jest.Mock).mockResolvedValue('synced');
-  expect(await runBackgroundSync()).toBe(2);
+  expect(await runBackgroundSync()).toBe(1);
   expect(syncStrava).toHaveBeenCalledWith('user-1');
   expect(pollHealthConnect).not.toHaveBeenCalled();
 });
@@ -78,7 +103,7 @@ it('preserves the last successful sync time if Health Connect fails', async () =
   };
   from.mockReturnValue(query);
   (pollHealthConnect as jest.Mock).mockResolvedValue(null);
-  expect(await runBackgroundSync()).toBe(3);
+  expect(await runBackgroundSync()).toBe(2);
   expect(query.update).not.toHaveBeenCalled();
 });
 

@@ -12,5 +12,5 @@ export function ProBadge() {
 
 const s = StyleSheet.create({
   badge: { backgroundColor: C.gold + '20', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
-  text:  { fontSize: 9, fontWeight: '800', color: C.gold, letterSpacing: 0.5 },
+  text:  { fontSize: 11, fontWeight: '800', color: C.gold, letterSpacing: 0.5 },
 });

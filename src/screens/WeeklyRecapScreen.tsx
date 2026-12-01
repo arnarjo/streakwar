@@ -184,7 +184,7 @@ const s = StyleSheet.create({
   statIcon: { fontSize: 24 },
   statValue: { fontSize: 30, fontWeight: '900', fontFamily: F.disp, color: C.text },
   statLabel: { fontSize: 12, color: C.muted, fontWeight: '600', fontFamily: F.medium },
-  statSub: { fontSize: 10, color: C.muted, textAlign: 'center' },
+  statSub: { fontSize: 11, color: C.muted, textAlign: 'center' },
   heroSection:   { alignItems: 'center', paddingBottom: 4 },
   heroHeadline:  { fontSize: 26, fontWeight: '900', fontFamily: F.disp, color: C.text, textAlign: 'center', lineHeight: 32 },
   heroSub:       { fontSize: 13, color: C.muted, marginTop: 4, textAlign: 'center' },

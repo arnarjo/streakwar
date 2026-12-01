@@ -569,8 +569,8 @@ const s = StyleSheet.create({
     borderRadius: 12, paddingVertical: 10, alignItems: 'center', gap: 4,
   },
   templateIcon: { fontSize: 20 },
-  templateLabel: { fontSize: 10, fontWeight: '700', color: C.muted2, letterSpacing: 0.5 },
-  label: { fontSize: 10, fontWeight: '700', color: C.muted2, letterSpacing: 1.5, marginBottom: 8 },
+  templateLabel: { fontSize: 11, fontWeight: '700', color: C.muted2, letterSpacing: 0.5 },
+  label: { fontSize: 11, fontWeight: '700', color: C.muted2, letterSpacing: 1.5, marginBottom: 8 },
   hint: { fontSize: 12, color: C.muted2, marginTop: 5 },
   input: {
     backgroundColor: C.card,

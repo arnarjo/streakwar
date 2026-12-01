@@ -155,7 +155,7 @@ const s = StyleSheet.create({
   username:         { fontSize: 11, color: C.muted, marginTop: 1 },
   ptsBadge:         { alignItems: 'flex-end' },
   pts:              { fontSize: 16, fontWeight: '900', fontFamily: F.disp, color: C.text },
-  ptsLabel:         { fontSize: 9, color: C.muted, fontWeight: '600', fontFamily: F.medium },
+  ptsLabel:         { fontSize: 11, color: C.muted, fontWeight: '600', fontFamily: F.medium },
   followBtn:        { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.primary, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
   followingBtn:     { backgroundColor: C.primary },
   followBtnText:    { fontSize: 15, color: C.primary, fontWeight: '800', fontFamily: F.disp, lineHeight: 17 },
@@ -170,5 +170,5 @@ const s = StyleSheet.create({
   emptyTitle:       { fontSize: 16, fontWeight: '700', fontFamily: F.bold, color: C.muted },
   emptyText:        { fontSize: 14, color: C.muted, textAlign: 'center', lineHeight: 20 },
   pinnedFooter:     { paddingTop: 10, marginTop: 8, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.07)' },
-  pinnedLabel:      { fontSize: 9, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 8, marginLeft: 4 },
+  pinnedLabel:      { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 8, marginLeft: 4 },
 });

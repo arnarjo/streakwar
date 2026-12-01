@@ -323,7 +323,7 @@ const s = StyleSheet.create({
   sourceAction: { color: C.primary, fontFamily: F.bold, fontSize: 13 },
 
   sectionLabel: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
     fontFamily: F.bold,
     color: C.muted2,
@@ -356,7 +356,7 @@ const r = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
   },
-  connectedText: { fontSize: 10, color: C.success, fontWeight: '700', fontFamily: F.bold },
+  connectedText: { fontSize: 11, color: C.success, fontWeight: '700', fontFamily: F.bold },
   desc: { fontSize: 12, color: C.muted2, lineHeight: 17 },
   lastSync: { fontSize: 11, color: C.success, marginTop: 3, fontWeight: '600', fontFamily: F.medium },
   btn: {

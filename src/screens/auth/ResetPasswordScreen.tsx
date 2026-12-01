@@ -128,7 +128,7 @@ const s = StyleSheet.create({
   title: { fontSize: 26, fontWeight: '800', color: C.text, marginBottom: 6 },
   subtitle: { fontSize: 14, color: C.muted2, marginBottom: 32, lineHeight: 20 },
   inputGroup: { marginBottom: 16 },
-  label: { fontSize: 10, fontWeight: '700', color: C.muted2, letterSpacing: 1.5, marginBottom: 8 },
+  label: { fontSize: 11, fontWeight: '700', color: C.muted2, letterSpacing: 1.5, marginBottom: 8 },
   input: {
     backgroundColor: C.bg, borderWidth: 1, borderColor: C.borderAlt, borderRadius: 12,
     paddingHorizontal: 16, paddingVertical: 14, color: C.text, fontSize: 15, flex: 1,

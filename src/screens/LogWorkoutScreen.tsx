@@ -510,7 +510,8 @@ export default function LogWorkoutScreen() {
                 <>
                   {/* Photo */}
                   <Text style={s.sectionLabel}>PHOTO (optional)</Text>
-                  <TouchableOpacity style={s.mediaPicker} onPress={handlePickMedia} activeOpacity={0.8}>
+                  <TouchableOpacity style={s.mediaPicker} onPress={handlePickMedia} activeOpacity={0.8}
+                    accessibilityRole="button" accessibilityLabel={mediaUri ? 'Change photo' : 'Add a photo'}>
                     {mediaUri ? (
                       <Image source={{ uri: mediaUri }} style={s.mediaPreview} resizeMode="cover" />
                     ) : (
@@ -612,7 +613,7 @@ const s = StyleSheet.create({
 
   scroll: { padding: 20 },
   sectionLabel: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
     fontFamily: F.bold,
     color: C.muted,

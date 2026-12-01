@@ -597,7 +597,7 @@ const s = StyleSheet.create({
     padding: 14,
     gap: 4,
   },
-  infoLabel: { fontSize: 10, fontWeight: '700', fontFamily: F.bold, color: C.muted2, letterSpacing: 1.5 },
+  infoLabel: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted2, letterSpacing: 1.5 },
   infoValue: { fontSize: 14, color: C.text, lineHeight: 20 },
   shareCardBtn: {
     backgroundColor: C.primary,
