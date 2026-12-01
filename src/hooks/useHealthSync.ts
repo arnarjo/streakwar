@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Platform } from 'react-native';
+import { useState, useCallback, useRef } from 'react';
+import { AppState, DeviceEventEmitter, Platform } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { NATIVE_ACTIVITY_SYNCED } from '../lib/dailyStreak';
 import { supabase } from '../lib/supabase';
-import { initHealthKit, syncRecentWorkouts } from '../lib/healthKit';
+import { initHealthKit, syncRecentWorkouts, teardownHealthKit } from '../lib/healthKit';
 import { initHealthConnect, checkHealthConnectGranted, pollHealthConnect } from '../lib/healthConnect';
-import { persistUserId, clearUserId, unregisterBackgroundSync } from '../lib/backgroundSync';
+import { persistUserId, clearUserId, registerBackgroundSync, unregisterBackgroundSync, recordNativeSync } from '../lib/backgroundSync';
 
 export type ProviderKey =
   | 'apple_health'
@@ -11,7 +13,9 @@ export type ProviderKey =
   | 'strava'
   | 'samsung_health';
 
-export interface DeviceConnection {
+type ConnectResult = { success: boolean; message: string; needsPermissions?: boolean };
+
+interface DeviceConnection {
   provider: ProviderKey;
   is_active: boolean;
   last_synced_at: string | null;
@@ -25,173 +29,144 @@ export const PROVIDER_META: Record<ProviderKey, { label: string; icon: string; p
 };
 
 export function useHealthSync(userId: string) {
-  const [connections, setConnections] = useState<DeviceConnection[]>([]);
+  const [savedConnections, setConnections] = useState<{ userId: string; rows: DeviceConnection[]; error: boolean }>();
+  const current = savedConnections?.userId === userId ? savedConnections : undefined;
+  const connections = current?.rows ?? [];
+  const fetchSequence = useRef(0);
   const [syncing, setSyncing] = useState(false);
-  const [lastSynced, setLastSynced] = useState<Date | null>(null);
-  const [showBatteryWarning, setShowBatteryWarning] = useState(false);
+  const syncInFlight = useRef(false);
+  const nativeProvider: ProviderKey = Platform.OS === 'ios' ? 'apple_health' : 'health_connect';
 
   const fetchConnections = useCallback(async () => {
+    const sequence = ++fetchSequence.current;
     if (!userId) return;
-    const { data } = await supabase
-      .from('device_connections')
-      .select('provider, is_active, last_synced_at')
-      .eq('user_id', userId);
-    setConnections(data ?? []);
+    try {
+      const { data, error } = await supabase.from('device_connections')
+        .select('provider, is_active, last_synced_at').eq('user_id', userId);
+      if (error) throw error;
+      if (sequence === fetchSequence.current) setConnections({ userId, rows: data ?? [], error: false });
+    } catch {
+      if (sequence === fetchSequence.current) setConnections(previous => ({
+        userId, rows: previous?.userId === userId ? previous.rows : [], error: true,
+      }));
+    }
   }, [userId]);
 
-  useEffect(() => {
-    fetchConnections();
-  }, [fetchConnections]);
+  useFocusEffect(useCallback(() => {
+    void fetchConnections();
+    const synced = DeviceEventEmitter.addListener(NATIVE_ACTIVITY_SYNCED, (owner: string) => {
+      if (owner === userId) void fetchConnections();
+    });
+    const app = AppState.addEventListener('change', state => {
+      if (state === 'active') void fetchConnections();
+    });
+    return () => {
+      fetchSequence.current++;
+      synced.remove();
+      app.remove();
+    };
+  }, [fetchConnections, userId]));
 
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const hcConn = connections.find(c => c.provider === 'health_connect' && c.is_active);
-    if (!hcConn || !hcConn.last_synced_at) {
-      setShowBatteryWarning(false);
-      return;
+  const runNativeSync = useCallback(async (): Promise<number | null> => {
+    if (!userId || syncInFlight.current) return null;
+    syncInFlight.current = true;
+    setSyncing(true);
+    try {
+      const count = Platform.OS === 'ios' ? await syncRecentWorkouts(userId) : await pollHealthConnect(userId);
+      if (count === null) return null;
+      await recordNativeSync(userId);
+      return count;
+    } catch {
+      return null;
+    } finally {
+      syncInFlight.current = false;
+      setSyncing(false);
     }
-    const lastSync = new Date(hcConn.last_synced_at).getTime();
-    const stale = Date.now() - lastSync > 30 * 60 * 1000;
-    setShowBatteryWarning(stale);
-  }, [connections]);
+  }, [userId]);
 
-  /** Connect a native health source (HealthKit on iOS / Health Connect on Android). */
-  const connectNative = useCallback(async (): Promise<{ success: boolean; message: string }> => {
-    if (!userId) return { success: false, message: 'Not logged in' };
-
-    let granted = false;
-    if (Platform.OS === 'ios') {
-      granted = await initHealthKit(userId);
-    } else if (Platform.OS === 'android') {
-      granted = await initHealthConnect();
-    }
-
-    if (!granted) {
-      const msg = Platform.OS === 'ios'
-        ? 'Apple Health access denied. Please enable it in Settings > Health > Data Access & Devices.'
-        : 'Health Connect access denied. Please ensure the Health Connect app is installed and permissions are granted.';
-      return { success: false, message: msg };
-    }
-
-    const provider: ProviderKey = Platform.OS === 'ios' ? 'apple_health' : 'health_connect';
-    await supabase.from('device_connections').upsert({
+  const saveNativeConnection = useCallback(async (provider: ProviderKey) => {
+    const { error } = await supabase.from('device_connections').upsert({
       user_id: userId,
       provider,
       is_active: true,
-      last_synced_at: new Date().toISOString(),
     }, { onConflict: 'user_id,provider' });
+    if (error) return false;
 
     await persistUserId(userId);
+    await registerBackgroundSync();
     await fetchConnections();
-
-    setSyncing(true);
-    if (Platform.OS === 'ios') {
-      await syncRecentWorkouts(userId);
-    } else {
-      await pollHealthConnect(userId);
-    }
-    setSyncing(false);
-    setLastSynced(new Date());
-
-    return { success: true, message: 'Connected! Your recent workouts have been synced.' };
-  }, [userId, fetchConnections]);
-
-  /**
-   * Called after the user returns from Health Connect settings on Android.
-   * Checks if ExerciseSession permission was granted and saves the connection.
-   */
-  const confirmHealthConnectConnection = useCallback(async (): Promise<boolean> => {
-    if (!userId) return false;
-    console.log('[useHealthSync] Confirming Health Connect connection...');
-    const granted = await checkHealthConnectGranted(true);
-    console.log('[useHealthSync] Granted:', granted);
-    if (!granted) return false;
-
-    await supabase.from('device_connections').upsert({
-      user_id: userId,
-      provider: 'health_connect',
-      is_active: true,
-      last_synced_at: new Date().toISOString(),
-    }, { onConflict: 'user_id,provider' });
-
-    await persistUserId(userId);
-    await fetchConnections();
-
-    setSyncing(true);
-    await pollHealthConnect(userId);
-    setSyncing(false);
-    setLastSynced(new Date());
     return true;
   }, [userId, fetchConnections]);
 
-  /** Trigger a manual foreground sync */
-  const syncNow = useCallback(async (): Promise<number> => {
-    if (!userId || syncing) return 0;
-    const nativeProvider: ProviderKey = Platform.OS === 'ios' ? 'apple_health' : 'health_connect';
-    if (!connections.some(c => c.provider === nativeProvider && c.is_active)) return 0;
-    setSyncing(true);
+  const finishConnection = useCallback(async (): Promise<ConnectResult> => {
+    if (!await saveNativeConnection(nativeProvider)) {
+      if (nativeProvider === 'apple_health') teardownHealthKit();
+      return { success: false, message: 'Could not save the device connection. Check your connection and try again.' };
+    }
+    const count = await runNativeSync();
+    return { success: true, message: count === null
+      ? 'Connected. The first sync could not finish. Try Sync now.'
+      : 'Your latest activity has been synced.' };
+  }, [nativeProvider, saveNativeConnection, runNativeSync]);
 
-    let count = 0;
-    let syncRan = false;
+  const connectNative = useCallback(async (returningFromSettings = false): Promise<ConnectResult> => {
+    if (!userId) return { success: false, message: 'Sign in to connect a device.' };
     if (Platform.OS === 'ios') {
-      count = await syncRecentWorkouts(userId);
-      syncRan = true;
-    } else if (Platform.OS === 'android') {
-      const result = await pollHealthConnect(userId);
-      count = result.synced;
-      // Skipped polls (permissions revoked) must not bump last_synced_at,
-      // or the staleness warning would never fire.
-      syncRan = result.ranWithPermissions;
+      if (!await initHealthKit(userId)) {
+        return { success: false, message: 'Allow StreakWar to read activity in your Apple Health settings.' };
+      }
+    } else {
+      const allowed = returningFromSettings ? await checkHealthConnectGranted(true) : await initHealthConnect();
+      if (!allowed) return {
+        success: false, needsPermissions: !returningFromSettings,
+        message: 'Allow StreakWar to read steps or exercise in Health Connect, then try again.',
+      };
     }
+    return finishConnection();
+  }, [userId, finishConnection]);
 
-    if (syncRan) {
-      await supabase
-        .from('device_connections')
-        .update({ last_synced_at: new Date().toISOString() })
-        .eq('user_id', userId)
-        .eq('provider', Platform.OS === 'ios' ? 'apple_health' : 'health_connect');
-    }
-    await fetchConnections();
-
-    setSyncing(false);
-    setLastSynced(new Date());
-    return count;
-  }, [userId, fetchConnections, syncing]);
+  /** Trigger a manual foreground sync */
+  const syncNow = useCallback(() => connections.some(c => c.provider === nativeProvider && c.is_active)
+    ? runNativeSync()
+    : Promise.resolve(null), [connections, nativeProvider, runNativeSync]);
 
   /** Disconnect a provider */
-  const disconnect = useCallback(async (provider: ProviderKey): Promise<void> => {
-    await supabase
+  const disconnect = useCallback(async (provider: ProviderKey): Promise<boolean> => {
+    const { error } = await supabase
       .from('device_connections')
       .update({ is_active: false })
       .eq('user_id', userId)
       .eq('provider', provider);
+    if (error) return false;
 
     const nativeProv: ProviderKey = Platform.OS === 'ios' ? 'apple_health' : 'health_connect';
     if (provider === nativeProv) {
+      if (Platform.OS === 'ios') teardownHealthKit();
       await clearUserId();
       await unregisterBackgroundSync();
     }
 
     await fetchConnections();
+    return true;
   }, [userId, fetchConnections]);
 
   function isConnected(provider: ProviderKey): boolean {
     return connections.some(c => c.provider === provider && c.is_active);
   }
 
-  const nativeProvider: ProviderKey = Platform.OS === 'ios' ? 'apple_health' : 'health_connect';
+  const lastSyncedAt = connections.filter(c => c.is_active && c.last_synced_at)
+    .map(c => c.last_synced_at!).sort().at(-1);
 
   return {
     connections,
+    connectionStatus: !current ? 'loading' : current.error ? 'error' : 'ready',
     syncing,
-    lastSynced,
+    lastSynced: lastSyncedAt ? new Date(lastSyncedAt) : null,
     isConnected,
     connectNative,
-    confirmHealthConnectConnection,
     syncNow,
     disconnect,
     nativeProvider,
-    showBatteryWarning,
     refresh: fetchConnections,
   };
 }

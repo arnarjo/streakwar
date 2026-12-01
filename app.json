@@ -13,7 +13,7 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0C1117"
+      "backgroundColor": "#101316"
     },
     "ios": {
       "supportsTablet": false,
@@ -42,25 +42,30 @@
     "android": {
       "package": "is.streakwar.app",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 18,
+      "versionCode": 32,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0C1117"
+        "backgroundColor": "#101316"
       },
       "permissions": [
-        "android.permission.CAMERA",
-        "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.READ_MEDIA_VIDEO",
-        "android.permission.RECORD_AUDIO",
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.VIBRATE",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.FOREGROUND_SERVICE",
+        "android.permission.WAKE_LOCK",
         "android.permission.health.READ_EXERCISE",
         "android.permission.health.READ_STEPS",
         "android.permission.health.READ_DISTANCE",
-        "android.permission.health.READ_ACTIVE_CALORIES_BURNED",
-        "android.permission.WAKE_LOCK",
+        "android.permission.health.READ_ACTIVE_CALORIES_BURNED"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.health.READ_HEART_RATE",
         "com.google.android.gms.permission.AD_ID"
       ]
     },
@@ -78,7 +83,8 @@
         "expo-image-picker",
         {
           "photosPermission": "StreakWar needs photo library access to upload workout photos.",
-          "cameraPermission": "StreakWar needs camera access to take workout photos."
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ],
       [
@@ -92,7 +98,6 @@
       "expo-secure-store",
       "@react-native-community/datetimepicker",
       "expo-web-browser",
-      "react-native-health",
       [
         "react-native-health-connect",
         {
@@ -107,11 +112,14 @@
       "./plugins/withHealthConnectManifest",
       "./plugins/withHealthConnectMainActivity",
       "./plugins/withPlayStoreVerification",
+      "./plugins/withOptionalPortraitFeature",
       [
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 26
+            "minSdkVersion": 26,
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36
           }
         }
       ]

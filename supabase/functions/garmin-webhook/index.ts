@@ -20,7 +20,17 @@ const supabase = createClient(
   Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
 );
 
-const GARMIN_CONSUMER_SECRET = Deno.env.get('GARMIN_CONSUMER_SECRET') ?? '';
+const GARMIN_CONSUMER_SECRET = Deno.env.get('GARMIN_CONSUMER_SECRET');
+if (!GARMIN_CONSUMER_SECRET) {
+  throw new Error('GARMIN_CONSUMER_SECRET environment variable is not set');
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 
 async function hmacSha1Hex(secret: string, message: string): Promise<string> {
   const enc = new TextEncoder();
@@ -30,17 +40,6 @@ async function hmacSha1Hex(secret: string, message: string): Promise<string> {
   );
   const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
   return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-/** Constant-time string comparison to prevent timing attacks. */
-function timingSafeEqual(a: string, b: string): boolean {
-  const enc = new TextEncoder();
-  const aBytes = enc.encode(a);
-  const bBytes = enc.encode(b);
-  if (aBytes.length !== bBytes.length) return false;
-  let diff = 0;
-  for (let i = 0; i < aBytes.length; i++) diff |= aBytes[i] ^ bBytes[i];
-  return diff === 0;
 }
 
 // Garmin activity type string â†’ our ActivityType
@@ -63,18 +62,14 @@ serve(async (req) => {
 
   const body = await req.text();
 
-  // Verify Garmin signature — fail-closed: when the consumer secret is
-  // configured, a missing or mismatched signature is rejected.
-  // Garmin includes x-garmin-signature header with HMAC-SHA1 of the body.
-  if (GARMIN_CONSUMER_SECRET) {
-    const signature = req.headers.get('x-garmin-signature');
-    if (!signature) {
-      return new Response('Missing signature', { status: 401 });
-    }
-    const expected = await hmacSha1Hex(GARMIN_CONSUMER_SECRET, body);
-    if (!timingSafeEqual(signature, expected)) {
-      return new Response('Invalid signature', { status: 401 });
-    }
+  // Verify Garmin signature — mandatory
+  const signature = req.headers.get('x-garmin-signature');
+  if (!signature) {
+    return new Response('Forbidden', { status: 403 });
+  }
+  const expected = await hmacSha1Hex(GARMIN_CONSUMER_SECRET, body);
+  if (!timingSafeEqual(signature, expected)) {
+    return new Response('Invalid signature', { status: 401 });
   }
 
   let payload: any;
@@ -86,9 +81,7 @@ serve(async (req) => {
 
   // Garmin payload structure: { activities: [...] }
   const activities = payload.activities ?? [];
-
-  // StreakWar user ids resolved from device_connections (NOT Garmin external ids)
-  const syncedUserIds = new Set<string>();
+  const processedUserIds: string[] = [];
 
   for (const act of activities) {
     const garminUserId = act.userId ?? act.userAccessToken;
@@ -103,8 +96,6 @@ serve(async (req) => {
       .single();
 
     if (!conn) continue;
-
-    syncedUserIds.add(conn.user_id);
 
     const externalId = `garmin_${act.activityId}`;
     const { data: existing } = await supabase
@@ -147,13 +138,14 @@ serve(async (req) => {
       points_awarded: 0,
       posted_at: new Date().toISOString(),
     });
+    processedUserIds.push(conn.user_id);
   }
 
-  if (syncedUserIds.size > 0) {
+  if (processedUserIds.length > 0) {
     await supabase.from('device_connections')
       .update({ last_synced_at: new Date().toISOString() })
       .eq('provider', 'garmin')
-      .in('user_id', [...syncedUserIds]);
+      .in('user_id', [...new Set(processedUserIds)]);
   }
 
   return new Response('OK', { status: 200 });

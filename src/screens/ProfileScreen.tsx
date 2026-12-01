@@ -1,12 +1,17 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  StatusBar, RefreshControl, Alert, Linking, Switch,
+  StatusBar, RefreshControl, Alert, Switch,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { CompositeNavigationProp } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList, MainTabParamList } from '../navigation/RootNavigator';
 import { supabase } from '../lib/supabase';
+import { getInitials, WORKOUT_SESSION_FILTER } from '../lib/utils';
 import { useAuth } from '../hooks/useAuth';
 import { useStreaks } from '../hooks/useStreaks';
 import { useFitnessChallenges } from '../hooks/useFitnessChallenges';
@@ -15,132 +20,127 @@ import { useAchievements } from '../hooks/useAchievements';
 import { usePremium } from '../hooks/usePremium';
 import { useLeague } from '../hooks/useLeague';
 import UpgradeModal from '../components/UpgradeModal';
-import { LEAGUE_TIER_META } from '../types/database';
-import type { LeagueTier } from '../types/database';
-import { scheduleStreakReminder, cancelStreakReminders } from '../lib/streakNotification';
-import { format, subDays } from 'date-fns';
-import { C } from '../theme';
-import ActivityHeatmap from '../components/profile/ActivityHeatmap';
-import AchievementsGrid from '../components/profile/AchievementsGrid';
-import type { AppNavigationProp } from '../navigation/types';
-
-function useCountUp(target: number, duration = 900): number {
-  const [display, setDisplay] = React.useState(0);
-  const animRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
-
-  React.useEffect(() => {
-    if (target === 0) { setDisplay(0); return; }
-    if (animRef.current) clearInterval(animRef.current);
-    const startTime = Date.now();
-    animRef.current = setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
-      setDisplay(Math.round(target * eased));
-      if (progress >= 1) {
-        clearInterval(animRef.current!);
-        animRef.current = null;
-      }
-    }, 16);
-    return () => { if (animRef.current) clearInterval(animRef.current); };
-  }, [target, duration]);
-
-  return display;
-}
+import { ACHIEVEMENT_META, LEAGUE_TIER_META } from '../types/database';
+import { scheduleStreakReminder, cancelStreakReminders, streakReminderPreferenceKey } from '../lib/streakNotification';
+import { format, subWeeks } from 'date-fns';
+import { startOfLocalWeek, toLocalDate } from '../lib/dateUtils';
+import { promptStreakFreeze } from '../lib/streakFreeze';
+import { WeeklyActivity, PREVIOUS_ACTIVITY_WEEKS } from '../components/WeeklyActivity';
+import { C, F } from '../theme';
 
 
+type ActivityHistory = { userId: string; today: string; counts: Map<string, number> | null };
+
+type ProfileNavProp = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'Profile'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
 
 export default function ProfileScreen() {
-  const { profile, signOut } = useAuth();
-  const navigation = useNavigation<AppNavigationProp>();
-  const { streak, freezeCredits, frozenToday, freezeStreak } = useStreaks(profile?.id ?? '');
+  const { profile, refreshProfile, signOut } = useAuth();
+  const navigation = useNavigation<ProfileNavProp>();
+  const { streak, freezeCredits, frozenToday, freezeOffer, freezeStreak, refreshStreak } = useStreaks(profile?.id ?? '', {
+    loadOnMount: false, withFreezeOffers: true,
+  });
   const { myChallenges } = useFitnessChallenges(profile?.id ?? '');
-  const { connections, syncing, syncNow, showBatteryWarning, lastSynced } = useHealthSync(profile?.id ?? '');
+  const { connections, syncing, syncNow, lastSynced } = useHealthSync(profile?.id ?? '');
   const { achievements } = useAchievements(profile?.id ?? '');
-  const { isPro, offering, purchase, restore } = usePremium(profile?.id ?? '');
+  const {
+    isPro, hasPaidPro, isAlphaPro, alphaFreezeAvailable, refreshAlpha, billingAvailable, offering, purchase, restore,
+  } = usePremium(profile?.id ?? '');
+  const availableFreezes = (hasPaidPro ? freezeCredits : 0) + (alphaFreezeAvailable ? 1 : 0);
   const { myTier } = useLeague(profile?.id ?? '');
 
   const [upgradeVisible, setUpgradeVisible] = useState(false);
   const [totalWorkouts, setTotalWorkouts] = useState(0);
 
-  const animPoints    = useCountUp(profile?.total_points ?? 0);
-  const animWorkouts  = useCountUp(totalWorkouts);
-  const animChallenge = useCountUp(myChallenges.length);
-  const animStreak    = useCountUp(streak?.current_streak ?? 0);
   const [refreshing, setRefreshing] = useState(false);
-  const [heatmapData, setHeatmapData] = useState<Map<string, number>>(new Map());
-  const [statsError, setStatsError] = useState(false);
-  const [streakReminderOn, setStreakReminderOn] = useState(true);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [activity, setActivity] = useState<ActivityHistory | null>(null);
+  const activityRequest = useRef(0);
+  const [streakReminder, setStreakReminder] = useState(true);
+  const [blockedUsers, setBlockedUsers] = useState<{ id: string; label: string }[] | null>(null);
 
-  async function fetchStats() {
+  const fetchStats = useCallback(async () => {
     if (!profile?.id) return;
-    const { count, error } = await supabase
+    const { count } = await supabase
       .from('workout_posts')
       .select('*', { count: 'exact', head: true })
-      .eq('user_id', profile.id);
-    if (error) { setStatsError(true); return; }
-    setTotalWorkouts(count ?? 0);
-  }
-
-  const fetchHeatmap = useCallback(async () => {
-    if (!profile?.id) return;
-    const since = format(subDays(new Date(), 90), 'yyyy-MM-dd');
-    const { data, error } = await supabase
-      .from('workout_posts')
-      .select('workout_date')
       .eq('user_id', profile.id)
-      .gte('workout_date', since);
-    if (error) { setStatsError(true); return; }
-    const map = new Map<string, number>();
-    for (const { workout_date } of (data ?? [])) {
-      const key = workout_date.slice(0, 10);
-      map.set(key, (map.get(key) ?? 0) + 1);
-    }
-    setHeatmapData(map);
+      .is('parent_workout_id', null)
+      .or(WORKOUT_SESSION_FILTER);
+    if (count !== null) setTotalWorkouts(count);
   }, [profile?.id]);
 
-  function retryStats() {
-    setStatsError(false);
-    fetchStats();
-    fetchHeatmap();
-  }
+  const fetchActivity = useCallback(async () => {
+    if (!profile?.id) return;
+    const request = ++activityRequest.current;
+    const now = new Date();
+    const today = toLocalDate(now);
+    const since = toLocalDate(subWeeks(startOfLocalWeek(now), PREVIOUS_ACTIVITY_WEEKS));
+    const counts = new Map<string, number>();
+    const pageSize = 500;
+    try {
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase.from('workout_posts')
+          .select('workout_date').eq('user_id', profile.id)
+          .is('parent_workout_id', null).or(WORKOUT_SESSION_FILTER)
+          .gte('workout_date', since).lte('workout_date', today)
+          .order('workout_date').order('id').range(offset, offset + pageSize - 1);
+        if (request !== activityRequest.current) return;
+        if (error || !data) throw error ?? new Error('Missing activity history');
+        for (const { workout_date } of data) counts.set(workout_date, (counts.get(workout_date) ?? 0) + 1);
+        if (data.length < pageSize) break;
+      }
+      setActivity({ userId: profile.id, today, counts });
+    } catch {
+      if (request === activityRequest.current) setActivity({ userId: profile.id, today, counts: null });
+    }
+  }, [profile?.id]);
 
   async function loadNotifPrefs() {
     if (!profile?.id) return;
-    const stored = await AsyncStorage.getItem(`notif_prefs_${profile.id}`);
+    const stored = await AsyncStorage.getItem(streakReminderPreferenceKey(profile.id));
     if (stored) {
-      try { setStreakReminderOn(JSON.parse(stored).streakReminder ?? true); } catch {}
+      try { setStreakReminder(JSON.parse(stored)?.streakReminder !== false); } catch {}
     }
   }
 
-  async function toggleStreakReminder() {
-    const next = !streakReminderOn;
-    setStreakReminderOn(next);
-    await AsyncStorage.setItem(`notif_prefs_${profile!.id}`, JSON.stringify({ streakReminder: next }));
-    if (!next) {
+  async function toggleStreakReminder(enabled: boolean) {
+    if (!profile) return;
+    try {
+      await AsyncStorage.setItem(streakReminderPreferenceKey(profile.id), JSON.stringify({ streakReminder: enabled }));
+    } catch {
+      Alert.alert('Could not save settings', 'Please try again.');
+      return;
+    }
+    setStreakReminder(enabled);
+    if (!enabled) {
       await cancelStreakReminders();
-    } else {
-      const { data: streakData } = await supabase
-        .from('user_streaks')
-        .select('current_streak, last_active_date')
-        .eq('user_id', profile!.id)
-        .single();
-      const firstName = profile?.full_name?.split(' ')[0] ?? profile?.username;
-      scheduleStreakReminder(
-        streakData?.current_streak ?? 0,
-        streakData?.last_active_date,
-        firstName
-      ).catch(() => {});
+      return;
     }
+    await scheduleStreakReminder(
+      profile.id,
+      streak?.current_streak ?? 0,
+      streak?.last_active_date,
+      profile.full_name?.split(' ')[0] ?? profile.username,
+    );
   }
 
-  useEffect(() => { fetchStats(); fetchHeatmap(); loadNotifPrefs(); }, [profile?.id]);
+  useFocusEffect(useCallback(() => {
+    void fetchStats();
+    void fetchActivity();
+    void refreshStreak().catch(() => {});
+  }, [fetchStats, fetchActivity, refreshStreak]));
+  useEffect(() => { void loadNotifPrefs(); }, [profile?.id]);
 
   async function onRefresh() {
     setRefreshing(true);
-    setStatsError(false);
-    await Promise.all([fetchStats(), fetchHeatmap()]);
-    setRefreshing(false);
+    try {
+      await Promise.all([fetchStats(), fetchActivity(), refreshProfile(), refreshStreak()]);
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   function handleSignOut() {
@@ -150,27 +150,85 @@ export default function ProfileScreen() {
     ]);
   }
 
-  async function handleSyncNow() {
-    const count = await syncNow();
+  async function loadBlockedUsers() {
+    if (!profile) return;
+    const { data, error } = await supabase.from('user_blocks')
+      .select('blocked_id, account:profiles!user_blocks_blocked_id_fkey(username, full_name)')
+      .eq('user_id', profile.id);
+    if (error) {
+      Alert.alert('Could not load blocked users', 'Please try again.');
+      return;
+    }
+    const rows = data as unknown as { blocked_id: string; account: { username: string; full_name: string | null } | null }[];
+    setBlockedUsers(rows.map(row => ({
+      id: row.blocked_id,
+      label: row.account?.full_name || row.account?.username || 'Blocked user',
+    })));
+  }
+
+  async function unblockUser(blockedId: string) {
+    if (!profile) return;
+    const { error } = await supabase.from('user_blocks').delete().eq('user_id', profile.id).eq('blocked_id', blockedId);
+    if (error) {
+      Alert.alert('Could not unblock user', 'Please try again.');
+      return;
+    }
+    setBlockedUsers(users => users?.filter(user => user.id !== blockedId) ?? null);
+  }
+
+  function confirmAccountDeletion() {
+    if (deletingAccount || !profile) return;
     Alert.alert(
-      count > 0 ? 'Sync complete' : 'Nothing new',
-      count > 0 ? `${count} new workout${count !== 1 ? 's' : ''} imported.` : 'No new activities found.'
+      'Permanently delete your account?',
+      'Your profile, workouts and uploaded media will be removed. Manage any active subscription separately in your app store.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete account', style: 'destructive', onPress: async () => {
+          setDeletingAccount(true);
+          try {
+            const { data, error } = await supabase.functions.invoke('delete-account', { body: { confirm: 'DELETE' } });
+            if (error || data?.deleted !== true) {
+              Alert.alert('Could not confirm account deletion', 'Reconnect and try again.');
+              return;
+            }
+            await AsyncStorage.multiRemove([
+              streakReminderPreferenceKey(profile.id),
+              `health_connect_last_sync:${profile.id}`,
+            ]).catch(() => {});
+            await signOut();
+          } catch {
+            Alert.alert('Could not confirm account deletion', 'Reconnect and try again.');
+          } finally {
+            setDeletingAccount(false);
+          }
+        } },
+      ],
     );
   }
 
-  const connectedSources = connections.filter(c => c.is_active);
-  const initials = (profile?.full_name ?? profile?.username ?? '?')
-    .split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase();
+  async function handleSyncNow() {
+    const count = await syncNow();
+    if (count === null) {
+      Alert.alert('Could not sync', 'Check your device permissions and connection, then try again.');
+      return;
+    }
+    Alert.alert('Sync complete', 'Your latest activity is up to date.');
+  }
 
-  const tierMeta = LEAGUE_TIER_META[myTier as LeagueTier];
-  const leagueTierLabel = tierMeta?.label ?? (isPro ? 'Gold' : 'Bronze');
+  const connectedSources = connections.filter(c => c.is_active);
+  const initials = getInitials(profile?.full_name ?? profile?.username);
+
+  const tierMeta = LEAGUE_TIER_META[myTier] ?? LEAGUE_TIER_META.bronze;
 
   return (
     <SafeAreaView style={s.container} edges={['top']}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
 
       <View style={s.header}>
-        <Text style={s.title}>Profile</Text>
+        <Text style={s.title} accessibilityRole="header">Profile</Text>
+        {(isAlphaPro || !isPro) && <TouchableOpacity style={s.upgradeBtn} accessibilityRole="button" onPress={() => setUpgradeVisible(true)}>
+          <Text style={s.upgradeBtnText}>{isAlphaPro ? 'Pro is included during Alpha' : billingAvailable === false ? 'About Pro' : 'Upgrade to Pro'}</Text>
+        </TouchableOpacity>}
       </View>
 
       <ScrollView
@@ -179,24 +237,13 @@ export default function ProfileScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.primary} />}
       >
         <View style={s.identitySection}>
-          <View style={s.avatarWrap}>
-            <View style={s.avatar}>
-              <Text style={s.avatarText}>{initials}</Text>
-            </View>
-            <TouchableOpacity
-              style={s.editAvatarBtn}
-              onPress={() => Alert.alert('Edit photo', 'Photo upload coming soon.')}
-              accessibilityRole="button"
-              accessibilityLabel="Edit profile photo"
-            >
-              <Text style={{ fontSize: 14 }}>📷</Text>
-            </TouchableOpacity>
-          </View>
+          <View style={s.avatar}><Text style={s.avatarText}>{initials}</Text></View>
+          <View style={s.identityText}>
           <Text style={s.fullName}>{profile?.full_name ?? profile?.username}</Text>
           <Text style={s.username}>@{profile?.username}</Text>
           <View style={s.tagRow}>
-            <View style={s.tierBadge}>
-              <Text style={s.tierBadgeText}>{leagueTierLabel} League</Text>
+            <View style={[s.tierBadge, { backgroundColor: tierMeta.color + '18', borderColor: tierMeta.color + '45' }]}>
+              <Text style={[s.tierBadgeText, { color: tierMeta.color }]}>{tierMeta.label} League</Text>
             </View>
             {isPro && (
               <View style={s.proBadge}>
@@ -204,39 +251,27 @@ export default function ProfileScreen() {
               </View>
             )}
           </View>
-          {!isPro && (
-            <TouchableOpacity style={s.upgradeBtn} onPress={() => setUpgradeVisible(true)}>
-              <Text style={s.upgradeBtnText}>Upgrade to Pro →</Text>
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity style={s.editProfileBtn} onPress={() => Alert.alert('Edit profile', 'Profile editing coming soon.')}>
-            <Text style={s.editProfileBtnText}>Edit profile</Text>
-          </TouchableOpacity>
+          </View>
         </View>
 
         <UpgradeModal
           visible={upgradeVisible}
           onClose={() => setUpgradeVisible(false)}
           offering={offering}
+          isAlphaPro={isAlphaPro}
+          billingAvailable={billingAvailable}
           onPurchase={purchase}
           onRestore={restore}
         />
 
-        <Text style={s.sectionLabel}>Stats</Text>
-        {statsError && (
-          <TouchableOpacity style={s.inlineError} onPress={retryStats} accessibilityRole="button">
-            <Text style={s.inlineErrorText}>Couldn't load your stats — tap to retry</Text>
-          </TouchableOpacity>
-        )}
         <View style={s.statsGrid}>
           {[
-            { label: 'Total points',      value: animPoints.toLocaleString(),  icon: '⭐', color: C.primary },
-            { label: 'Workouts logged',   value: animWorkouts,                  icon: '💪', color: C.text },
-            { label: 'Challenges joined', value: animChallenge,                 icon: '🏆', color: C.text },
-            { label: 'Streak days',       value: animStreak,                    icon: '🔥', color: C.text },
-          ].map(({ label, value, icon, color }) => (
+            { label: 'Total points', value: (profile?.total_points ?? 0).toLocaleString(), color: C.primary },
+            { label: 'Workouts logged', value: totalWorkouts, color: C.text },
+            { label: 'Challenges joined', value: myChallenges.length, color: C.text },
+            { label: 'Streak days', value: streak?.current_streak ?? 0, color: C.text },
+          ].map(({ label, value, color }) => (
             <View key={label} style={s.statCard}>
-              <Text style={s.statIcon}>{icon}</Text>
               <Text style={[s.statValue, { color }]}>{value}</Text>
               <Text style={s.statLabel}>{label}</Text>
             </View>
@@ -244,9 +279,15 @@ export default function ProfileScreen() {
         </View>
 
         <Text style={s.sectionLabel}>Activity</Text>
-        <ActivityHeatmap heatmapData={heatmapData} />
+        {activity && activity.userId === profile?.id
+          ? activity.counts
+            ? <WeeklyActivity counts={activity.counts} today={activity.today} />
+            : <TouchableOpacity accessibilityRole="button" style={s.activityMessage} onPress={fetchActivity}>
+                <Text style={s.statLabel}>Couldn’t load activity. Tap to retry.</Text>
+              </TouchableOpacity>
+          : <Text style={[s.statLabel, s.activityMessage]}>Loading activity…</Text>}
 
-        {streak && streak.current_streak > 0 && (
+        {streak && (streak.current_streak > 0 || freezeOffer?.kind === 'recover') && (
           <>
             <Text style={s.sectionLabel}>Streak</Text>
             <View style={s.streakCard}>
@@ -261,26 +302,27 @@ export default function ProfileScreen() {
                   <Text style={s.streakLabel}>⚡ Best streak</Text>
                 </View>
               </View>
-              {isPro ? (
+              {freezeOffer ? (
                 <TouchableOpacity
-                  style={[s.freezeBtn, (frozenToday || freezeCredits <= 0) && s.freezeBtnUsed]}
-                  disabled={frozenToday || freezeCredits <= 0}
-                  onPress={async () => {
-                    const { success, message } = await freezeStreak();
-                    Alert.alert(success ? '🛡️ Streak protected!' : 'Could not protect', message);
-                  }}
+                  accessibilityRole="button"
+                  style={s.freezeBtn}
+                  onPress={() => promptStreakFreeze(freezeOffer, async () => {
+                    const success = await freezeStreak(freezeOffer);
+                    if (success && isAlphaPro) void refreshAlpha().catch(() => {});
+                    return success;
+                  })}
                 >
-                  <Text style={s.freezeBtnText}>
-                    {frozenToday
-                      ? '🛡️ Protected today'
-                      : freezeCredits <= 0
-                      ? '🛡️ No freezes left this month'
-                      : `🛡️ Protect today (${freezeCredits} left)`}
-                  </Text>
+                  <Text style={s.freezeBtnText}>{freezeOffer.kind === 'recover'
+                    ? '🛡️ Restore your streak' : `🛡️ Protect today (${freezeOffer.credits} left)`}</Text>
                 </TouchableOpacity>
+              ) : isPro ? (
+                <View style={[s.freezeBtn, s.freezeBtnUsed]}>
+                  <Text style={s.freezeBtnText}>{frozenToday ? '🛡️ Protected today'
+                    : `🛡️ ${availableFreezes} ${availableFreezes === 1 ? 'freeze' : 'freezes'} available`}</Text>
+                </View>
               ) : (
                 <TouchableOpacity style={s.freezeBtn} onPress={() => setUpgradeVisible(true)}>
-                  <Text style={s.freezeBtnText}>⚡ Upgrade for streak freeze</Text>
+                  <Text style={s.freezeBtnText}>{billingAvailable === false ? '⚡ About streak protection' : '⚡ Upgrade for streak freeze'}</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -296,27 +338,6 @@ export default function ProfileScreen() {
 
         {connectedSources.length > 0 ? (
           <View style={{ marginBottom: 24 }}>
-            {showBatteryWarning && (
-              <TouchableOpacity
-                style={s.warningRow}
-                onPress={() => {
-                  Alert.alert(
-                    'Background Sync Stale',
-                    'Health Connect has not synced in over 30 minutes. Please disable battery optimization for StreakWar.',
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      { text: 'Open Settings', onPress: () => Linking.openSettings() }
-                    ]
-                  );
-                }}
-              >
-                <Text style={s.warningEmoji}>⚠️</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.warningTitle}>Background sync delayed</Text>
-                  <Text style={s.warningSub}>Tap to fix battery optimization →</Text>
-                </View>
-              </TouchableOpacity>
-            )}
             <View style={s.syncCard}>
               <View style={s.syncLeft}>
                 <View style={s.syncDot} />
@@ -325,7 +346,7 @@ export default function ProfileScreen() {
                     {connectedSources.length} source{connectedSources.length !== 1 ? 's' : ''} connected
                   </Text>
                   <Text style={s.syncSub}>
-                    Last synced: {lastSynced ? format(lastSynced, 'HH:mm') : 'Recently'}
+                    Last synced: {lastSynced ? format(lastSynced, 'MMM d, HH:mm') : 'No successful sync yet'}
                   </Text>
                 </View>
               </View>
@@ -339,7 +360,7 @@ export default function ProfileScreen() {
             <Text style={s.connectBannerEmoji}>⚡</Text>
             <View style={{ flex: 1 }}>
               <Text style={s.connectBannerTitle}>Connect your health apps</Text>
-              <Text style={s.connectBannerSub}>Get points automatically without opening the app</Text>
+              <Text style={s.connectBannerSub}>Import workouts and steps from your connected health app.</Text>
             </View>
             <Text style={s.connectBannerArrow}>→</Text>
           </TouchableOpacity>
@@ -349,7 +370,7 @@ export default function ProfileScreen() {
           <>
             <Text style={s.sectionLabel}>Recent challenges</Text>
             {myChallenges.slice(0, 5).map(c => (
-              <View key={c.id} style={s.challengeRow}>
+              <TouchableOpacity key={c.id} style={s.challengeRow} accessibilityRole="button" onPress={() => navigation.navigate('ChallengeDetail', { challengeId: c.id })}>
                 <View style={{ flex: 1 }}>
                   <Text style={s.challengeName} numberOfLines={1}>{c.name}</Text>
                   <Text style={s.challengeMeta}>
@@ -358,13 +379,30 @@ export default function ProfileScreen() {
                   </Text>
                 </View>
                 <Text style={s.challengeScore}>{c.my_score ?? 0} pts</Text>
-              </View>
+              </TouchableOpacity>
             ))}
             <View style={{ marginBottom: 24 }} />
           </>
         )}
 
-        <AchievementsGrid achievements={achievements} />
+        {achievements.length > 0 && (
+          <>
+            <Text style={s.sectionLabel}>Achievements</Text>
+            <View style={s.achievementsGrid}>
+              {achievements.map(a => {
+                const meta = ACHIEVEMENT_META[a.achievement];
+                if (!meta) return null;
+                return (
+                  <View key={a.id} style={s.achievementCard}>
+                    <Text style={s.achievementIcon}>{meta.icon}</Text>
+                    <Text style={s.achievementTitle}>{meta.title}</Text>
+                    <Text style={s.achievementDesc}>{meta.desc}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </>
+        )}
 
         <Text style={s.sectionLabel}>Notifications</Text>
         <View style={s.notifCard}>
@@ -377,24 +415,41 @@ export default function ProfileScreen() {
               <Text style={s.notifDesc}>Daily reminder to keep your streak</Text>
             </View>
             <Switch
-              value={streakReminderOn}
+              value={streakReminder}
               onValueChange={toggleStreakReminder}
               trackColor={{ false: C.border, true: C.primary + '99' }}
-              thumbColor={streakReminderOn ? C.primary : C.muted}
+              thumbColor={streakReminder ? C.primary : C.muted}
+              accessibilityLabel="Streak reminder"
             />
           </View>
         </View>
 
-        <TouchableOpacity style={s.signOutBtn} onPress={handleSignOut}>
-          <Text style={s.signOutBtnText}>Sign out</Text>
+        <Text style={s.sectionLabel}>Account and privacy</Text>
+        <TouchableOpacity style={s.notifRow} onPress={loadBlockedUsers} accessibilityRole="button">
+          <Text style={s.notifLabel}>Blocked users</Text>
+        </TouchableOpacity>
+        {blockedUsers?.length === 0 && <Text style={s.notifDesc}>You have no blocked users.</Text>}
+        {blockedUsers?.map(user => (
+          <View key={user.id} style={s.notifRow}>
+            <Text style={[s.notifLabel, { flex: 1 }]}>{user.label}</Text>
+            <TouchableOpacity onPress={() => void unblockUser(user.id)} accessibilityRole="button" accessibilityLabel={`Unblock ${user.label}`}>
+              <Text style={s.editLink}>Unblock</Text>
+            </TouchableOpacity>
+          </View>
+        ))}
+        <TouchableOpacity style={s.notifRow} accessibilityRole="button" onPress={handleSignOut}>
+          <Text style={s.notifLabel}>Sign out</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={s.signOutBtn} onPress={confirmAccountDeletion} disabled={deletingAccount} accessibilityRole="button">
+          <Text style={s.signOutBtnText}>{deletingAccount ? 'Deleting account…' : 'Delete account'}</Text>
         </TouchableOpacity>
 
         <View style={s.legalRow}>
-          <TouchableOpacity onPress={() => Linking.openURL('https://arnarjo.github.io/streakwar/privacy-policy.html')}>
+          <TouchableOpacity accessibilityRole="link" style={s.legalAction} onPress={() => navigation.navigate('Legal', { document: 'privacy' })}>
             <Text style={s.legalLink}>Privacy Policy</Text>
           </TouchableOpacity>
           <Text style={s.legalDot}>·</Text>
-          <TouchableOpacity onPress={() => Linking.openURL('https://arnarjo.github.io/streakwar/terms-of-service.html')}>
+          <TouchableOpacity accessibilityRole="link" style={s.legalAction} onPress={() => navigation.navigate('Legal', { document: 'terms' })}>
             <Text style={s.legalLink}>Terms of Service</Text>
           </TouchableOpacity>
         </View>
@@ -404,82 +459,78 @@ export default function ProfileScreen() {
 }
 
 const s = StyleSheet.create({
+  activityMessage: { minHeight: 44, marginBottom: 24, justifyContent: 'center' },
   container: { flex: 1, backgroundColor: C.bg },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
-  title: { fontSize: 24, fontWeight: '800', color: C.text, letterSpacing: -0.5 },
-  scroll: { paddingHorizontal: 20, paddingBottom: 100 },
-  inlineError: { backgroundColor: C.error + '12', borderWidth: 1, borderColor: C.error + '30', borderRadius: 12, padding: 12, marginBottom: 10, alignItems: 'center' },
-  inlineErrorText: { color: C.error, fontSize: 13, fontWeight: '600' },
+  title: { fontSize: 24, fontWeight: '800', fontFamily: F.disp, color: C.text, letterSpacing: -0.5 },
+  scroll: { paddingHorizontal: 20, paddingBottom: 24 },
 
-  identitySection: { alignItems: 'center', paddingVertical: 24, gap: 6 },
-  avatarWrap: { position: 'relative', marginBottom: 4 },
-  avatar: { width: 88, height: 88, borderRadius: 44, backgroundColor: C.primary + '20', borderWidth: 2, borderColor: C.primary + '40', alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontSize: 32, fontWeight: '900', color: C.primary },
-  editAvatarBtn: { position: 'absolute', right: -2, bottom: -2, width: 30, height: 30, borderRadius: 15, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#0C1117' },
-  fullName: { fontSize: 26, fontWeight: '700', color: C.text, letterSpacing: -0.3 },
-  username: { fontSize: 14, fontWeight: '500', color: C.muted },
+  identitySection: { flexDirection: 'row', alignItems: 'center', paddingVertical: 18, gap: 16 },
+  identityText: { flex: 1, gap: 3 },
+  avatar: { width: 66, height: 66, borderRadius: 33, backgroundColor: C.primary + '20', borderWidth: 2, borderColor: C.primary + '40', alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 23, fontWeight: '900', fontFamily: F.disp, color: C.primary },
+  fullName: { fontSize: 26, fontWeight: '700', fontFamily: F.bold, color: C.text, letterSpacing: -0.3 },
+  username: { fontSize: 14, fontWeight: '500', fontFamily: F.medium, color: C.muted },
   tagRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  tierBadge: { backgroundColor: '#FBBF2420', borderWidth: 1, borderColor: '#FBBF2440', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 4 },
-  tierBadgeText: { fontSize: 11, fontWeight: '700', color: '#FBBF24', letterSpacing: 0.5 },
+  tierBadge: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 4 },
+  tierBadgeText: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, letterSpacing: 0.5 },
   proBadge: { backgroundColor: C.primary + '20', borderWidth: 1, borderColor: C.primary + '40', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 4 },
-  proBadgeText: { fontSize: 11, fontWeight: '800', color: C.primary, letterSpacing: 1 },
-  upgradeBtn: { backgroundColor: C.primary + '20', borderWidth: 1, borderColor: C.primary + '40', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6, marginTop: 2 },
-  upgradeBtnText: { fontSize: 12, fontWeight: '700', color: C.primary },
-  editProfileBtn: { borderWidth: 1, borderColor: C.border, borderRadius: 20, paddingHorizontal: 24, paddingVertical: 8, marginTop: 4 },
-  editProfileBtnText: { fontSize: 13, fontWeight: '600', color: C.text },
-
-  sectionLabel: { fontSize: 10, fontWeight: '700', color: C.muted, letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 11 },
+  proBadgeText: { fontSize: 11, fontWeight: '800', fontFamily: F.disp, color: C.primary, letterSpacing: 1 },
+  upgradeBtn: { minHeight: 44, flexShrink: 1, justifyContent: 'center', paddingHorizontal: 8 },
+  upgradeBtnText: { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.primary },
+  sectionLabel: { fontSize: 10, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 11 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 11 },
-  editLink: { color: C.primary, fontSize: 13, fontWeight: '700' },
+  editLink: { color: C.primary, fontSize: 13, fontWeight: '700', fontFamily: F.bold },
 
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 24 },
-  statCard: { flex: 1, backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.border, padding: 14 },
-  statIcon: { fontSize: 18, marginBottom: 6 },
-  statValue: { fontSize: 24, fontWeight: '900', color: C.text, letterSpacing: -0.5 },
-  statLabel: { fontSize: 11, color: C.muted, fontWeight: '600', marginTop: 2 },
+  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 4, marginBottom: 22, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border },
+  statCard: { flexBasis: '50%', paddingVertical: 9, paddingHorizontal: 4 },
+  statValue: { fontSize: 24, fontWeight: '900', fontFamily: F.disp, color: C.text, letterSpacing: -0.5 },
+  statLabel: { fontSize: 11, color: C.muted, fontWeight: '600', fontFamily: F.medium, marginTop: 2 },
 
   streakCard: { backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 16, padding: 16, marginBottom: 24, gap: 12 },
   streakRow: { flexDirection: 'row' },
   streakItem: { flex: 1, alignItems: 'center', gap: 4 },
-  streakNum: { fontSize: 32, fontWeight: '900', color: C.primary },
-  streakLabel: { fontSize: 12, color: C.muted, fontWeight: '600' },
+  streakNum: { fontSize: 32, fontWeight: '900', fontFamily: F.disp, color: C.primary },
+  streakLabel: { fontSize: 12, color: C.muted, fontWeight: '600', fontFamily: F.medium },
   streakDivider: { width: 1, backgroundColor: C.border, marginHorizontal: 16 },
   freezeBtn: { backgroundColor: '#22C55E15', borderWidth: 1, borderColor: '#22C55E40', borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
   freezeBtnUsed: { backgroundColor: 'transparent', borderColor: C.border },
-  freezeBtnText: { fontSize: 13, fontWeight: '700', color: '#22C55E' },
+  freezeBtnText: { fontSize: 13, fontWeight: '700', fontFamily: F.bold, color: '#22C55E' },
 
-  syncCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.green + '10', borderWidth: 1, borderColor: C.green + '30', borderRadius: 12, padding: 14, marginBottom: 8, gap: 10 },
+  syncCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.success + '10', borderWidth: 1, borderColor: C.success + '30', borderRadius: 12, padding: 14, marginBottom: 8, gap: 10 },
   syncLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-  syncDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.green },
-  syncTitle: { fontSize: 13, fontWeight: '700', color: C.green },
+  syncDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.success },
+  syncTitle: { fontSize: 13, fontWeight: '700', fontFamily: F.bold, color: C.success },
   syncSub: { fontSize: 11, color: C.muted, marginTop: 1 },
   syncNowBtn: { backgroundColor: C.primary, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
-  syncNowText: { color: '#000', fontWeight: '800', fontSize: 12 },
-  warningRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.error + '12', borderWidth: 1, borderColor: C.error + '30', borderRadius: 14, padding: 14, marginBottom: 10 },
-  warningEmoji: { fontSize: 24 },
-  warningTitle: { fontSize: 14, fontWeight: '800', color: C.error },
-  warningSub: { fontSize: 12, color: C.muted, marginTop: 2, fontWeight: '600' },
+  syncNowText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 12 },
   connectBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.primary + '12', borderWidth: 1, borderColor: C.primary + '30', borderRadius: 12, padding: 14 },
   connectBannerEmoji: { fontSize: 24 },
-  connectBannerTitle: { fontSize: 14, fontWeight: '700', color: C.text },
+  connectBannerTitle: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text },
   connectBannerSub: { fontSize: 12, color: C.muted, marginTop: 2 },
   connectBannerArrow: { fontSize: 18, color: C.primary, fontWeight: '700' },
 
   challengeRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 14, marginBottom: 6, gap: 12 },
-  challengeName: { fontSize: 14, fontWeight: '700', color: C.text, marginBottom: 2 },
+  challengeName: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text, marginBottom: 2 },
   challengeMeta: { fontSize: 12, color: C.muted },
-  challengeScore: { fontSize: 16, fontWeight: '800', color: C.primary },
+  challengeScore: { fontSize: 16, fontWeight: '800', fontFamily: F.disp, color: C.primary },
 
+  achievementsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 },
+  achievementCard: { width: '47%', backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 14, alignItems: 'center', gap: 4 },
+  achievementIcon: { fontSize: 28 },
+  achievementTitle: { fontSize: 13, fontWeight: '800', fontFamily: F.disp, color: C.text, textAlign: 'center' },
+  achievementDesc: { fontSize: 11, color: C.muted, textAlign: 'center', lineHeight: 15 },
 
   notifCard: { backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 16, marginBottom: 16, overflow: 'hidden' },
   notifRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, gap: 12 },
   notifIconBox: { width: 36, height: 36, borderRadius: 10, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
-  notifLabel: { fontSize: 14, fontWeight: '700', color: C.text, marginBottom: 2 },
+  notifLabel: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text, marginBottom: 2 },
   notifDesc: { fontSize: 12, color: C.muted },
 
   signOutBtn: { borderWidth: 1, borderColor: C.error + '40', borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 20 },
-  signOutBtnText: { color: C.error, fontSize: 15, fontWeight: '700' },
+  signOutBtnText: { color: C.error, fontSize: 15, fontWeight: '700', fontFamily: F.bold },
   legalRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 16, marginBottom: 8 },
-  legalLink: { color: C.muted, fontSize: 11, fontWeight: '600' },
+  legalAction: { minHeight: 44, justifyContent: 'center' },
+  legalLink: { color: C.muted, fontSize: 11, fontWeight: '600', fontFamily: F.medium },
   legalDot: { color: C.muted, fontSize: 11 },
 });

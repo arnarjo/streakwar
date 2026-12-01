@@ -1,21 +1,22 @@
+import { SocialSignInButtons } from '../../components/SocialSignInButtons';
 import React, { useState, useRef } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, Alert,
-  Animated, ActivityIndicator, StatusBar, Linking,
+  Animated, ActivityIndicator, StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { useAuth } from '../../hooks/useAuth';
-import { C } from '../../theme';
-import type { RootStackParamList } from '../../navigation/types';
+import { C, F } from '../../theme';
 
 type Props = { navigation: NativeStackNavigationProp<RootStackParamList, 'Signup'> };
 type FormErrors = { fullName?: string; username?: string; email?: string; password?: string; confirm?: string };
 const USERNAME_REGEX = /^[a-zA-Z0-9_.]{3,20}$/;
 
 export default function SignupScreen({ navigation }: Props) {
-  const { signUp, signInWithGoogle, signInWithFacebook } = useAuth();
+  const { signUp, signInWithProvider } = useAuth();
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -23,6 +24,7 @@ export default function SignupScreen({ navigation }: Props) {
   const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const signupPending = useRef(false);
   const [socialLoading, setSocialLoading] = useState<'google' | 'facebook' | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
   const [step, setStep] = useState<1 | 2>(1);
@@ -30,8 +32,7 @@ export default function SignupScreen({ navigation }: Props) {
 
   async function handleSocialSignIn(provider: 'google' | 'facebook') {
     setSocialLoading(provider);
-    const fn = provider === 'google' ? signInWithGoogle : signInWithFacebook;
-    const { error } = await fn();
+    const { error } = await signInWithProvider(provider);
     setSocialLoading(null);
     if (error) Alert.alert('Sign up failed', error.message || 'Something went wrong. Please try again.');
   }
@@ -74,18 +75,25 @@ export default function SignupScreen({ navigation }: Props) {
   }
 
   async function handleSignUp() {
-    if (!validateStep2()) return;
+    if (signupPending.current || !validateStep2()) return;
+    signupPending.current = true;
     setLoading(true);
-    const { error } = await signUp(email.trim(), password, username.trim(), fullName.trim());
-    setLoading(false);
-    if (error) {
-      shake();
-      if (error.message.includes('already registered')) setErrors({ email: 'This email is already registered' });
-      else Alert.alert('Error', error.message || 'Something went wrong. Please try again.');
-    } else {
-      Alert.alert('Welcome! 🎉', "We've sent a confirmation email. Check your inbox.", [
-        { text: 'OK', onPress: () => navigation.navigate('Login') },
-      ]);
+    try {
+      const { error, needsEmailConfirmation } = await signUp(email.trim(), password, username.trim(), fullName.trim());
+      if (error) {
+        shake();
+        if (error.message.includes('already registered')) setErrors({ email: 'This email is already registered' });
+        else Alert.alert('Sign up failed', error.message || 'Please try again.');
+      } else if (needsEmailConfirmation) {
+        Alert.alert('Check your inbox', 'Confirm your email address to sign in.', [
+          { text: 'OK', onPress: () => navigation.navigate('Login') },
+        ]);
+      }
+    } catch {
+      Alert.alert('Sign up failed', 'Check your connection and try again.');
+    } finally {
+      signupPending.current = false;
+      setLoading(false);
     }
   }
 
@@ -128,28 +136,7 @@ export default function SignupScreen({ navigation }: Props) {
 
           {step === 1 && (
             <>
-              <TouchableOpacity
-                style={s.socialBtn}
-                onPress={() => handleSocialSignIn('google')}
-                disabled={!!socialLoading}
-                activeOpacity={0.8}
-              >
-                {socialLoading === 'google'
-                  ? <ActivityIndicator color={C.text} size="small" />
-                  : <><Text style={s.socialIcon}>G</Text><Text style={s.socialBtnText}>Sign up with Google</Text></>
-                }
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.socialBtn, s.facebookBtn]}
-                onPress={() => handleSocialSignIn('facebook')}
-                disabled={!!socialLoading}
-                activeOpacity={0.8}
-              >
-                {socialLoading === 'facebook'
-                  ? <ActivityIndicator color="#fff" size="small" />
-                  : <><Text style={[s.socialIcon, { color: '#fff' }]}>f</Text><Text style={[s.socialBtnText, { color: '#fff' }]}>Sign up with Facebook</Text></>
-                }
-              </TouchableOpacity>
+              <SocialSignInButtons pending={socialLoading} disabled={loading || !!socialLoading} onPress={handleSocialSignIn} />
               <View style={s.divider}>
                 <View style={s.dividerLine} />
                 <Text style={s.dividerText}>or continue with email</Text>
@@ -228,8 +215,8 @@ export default function SignupScreen({ navigation }: Props) {
                       secureTextEntry={!showPassword}
                       returnKeyType="next"
                     />
-                    <TouchableOpacity style={s.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
-                      <Text>{showPassword ? '🙈' : '👁'}</Text>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? 'Hide password' : 'Show password'} style={s.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
+                      <Text style={{ color: C.primary, fontFamily: F.bold }}>{showPassword ? 'Hide' : 'Show'}</Text>
                     </TouchableOpacity>
                   </View>
                   {errors.password && <Text style={s.errorText}>{errors.password}</Text>}
@@ -259,7 +246,7 @@ export default function SignupScreen({ navigation }: Props) {
                   {confirm.length > 0 && password === confirm && <Text style={s.successText}>✓ Passwords match</Text>}
                 </View>
 
-                <TouchableOpacity style={[s.primaryBtn, loading && s.btnDisabled]} onPress={handleSignUp} disabled={loading} activeOpacity={0.85}>
+                <TouchableOpacity style={[s.primaryBtn, loading && s.btnDisabled]} onPress={handleSignUp} disabled={loading || !!socialLoading} activeOpacity={0.85}>
                   {loading ? <ActivityIndicator color="#000" /> : <Text style={s.primaryBtnText}>Create account 🚀</Text>}
                 </TouchableOpacity>
               </>
@@ -274,9 +261,9 @@ export default function SignupScreen({ navigation }: Props) {
 
           <Text style={s.legalText}>
             By creating an account you agree to our{' '}
-            <Text style={s.legalLink} onPress={() => Linking.openURL('https://arnarjo.github.io/streakwar/terms-of-service.html')}>Terms of Service</Text>
+            <Text style={s.legalLink} accessibilityRole="link" onPress={() => navigation.navigate('Legal', { document: 'terms' })}>Terms of Service</Text>
             {' '}and{' '}
-            <Text style={s.legalLink} onPress={() => Linking.openURL('https://arnarjo.github.io/streakwar/privacy-policy.html')}>Privacy Policy</Text>
+            <Text style={s.legalLink} accessibilityRole="link" onPress={() => navigation.navigate('Legal', { document: 'privacy' })}>Privacy Policy</Text>
           </Text>
 
         </ScrollView>
@@ -289,46 +276,38 @@ const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
   scroll: { flexGrow: 1, paddingHorizontal: 24, paddingBottom: 48 },
   backBtn: { paddingTop: 8, paddingBottom: 12, alignSelf: 'flex-start' },
-  backText: { color: C.muted, fontSize: 14, fontWeight: '600' },
+  backText: { color: C.muted2, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
   progressBar: { height: 3, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 2, marginBottom: 6, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: C.primary, borderRadius: 2 },
-  progressLabel: { fontSize: 11, color: C.dimmed, marginBottom: 24, fontWeight: '600', letterSpacing: 0.5 },
-  logo: { fontSize: 24, fontWeight: '900', color: C.primary, letterSpacing: 4, marginBottom: 12 },
-  title: { fontSize: 26, fontWeight: '800', color: C.text, marginBottom: 6, letterSpacing: -0.3 },
-  subtitle: { fontSize: 14, color: C.muted, marginBottom: 28, lineHeight: 20 },
+  progressLabel: { fontSize: 11, color: C.dimmed, marginBottom: 24, fontWeight: '600', fontFamily: F.medium, letterSpacing: 0.5 },
+  logo: { fontSize: 24, fontWeight: '900', fontFamily: F.disp, color: C.primary, letterSpacing: 4, marginBottom: 12 },
+  title: { fontSize: 26, fontWeight: '800', fontFamily: F.disp, color: C.text, marginBottom: 6, letterSpacing: -0.3 },
+  subtitle: { fontSize: 14, color: C.muted2, marginBottom: 28, lineHeight: 20 },
   inputGroup: { marginBottom: 18 },
-  label: { fontSize: 10, fontWeight: '700', color: C.muted, letterSpacing: 1.5, marginBottom: 8 },
-  input: { backgroundColor: C.bg, borderWidth: 1, borderColor: C.border, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, color: C.text, fontSize: 15, flex: 1 },
+  label: { fontSize: 10, fontWeight: '700', fontFamily: F.bold, color: C.muted2, letterSpacing: 1.5, marginBottom: 8 },
+  input: { backgroundColor: C.bg, borderWidth: 1, borderColor: C.borderAlt, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, color: C.text, fontSize: 15, flex: 1 },
   inputError: { borderColor: C.error },
   inputSuccess: { borderColor: C.success },
   errorText: { color: C.error, fontSize: 12, marginTop: 5, marginLeft: 4 },
   successText: { color: C.success, fontSize: 12, marginTop: 5, marginLeft: 4 },
   prefixRow: { flexDirection: 'row', alignItems: 'center' },
-  prefixBox: { backgroundColor: C.bg, borderWidth: 1, borderRightWidth: 0, borderColor: C.border, borderTopLeftRadius: 12, borderBottomLeftRadius: 12, paddingHorizontal: 14, paddingVertical: 14, justifyContent: 'center' },
-  prefixText: { color: C.muted, fontSize: 16, fontWeight: '600' },
+  prefixBox: { backgroundColor: C.bg, borderWidth: 1, borderRightWidth: 0, borderColor: C.borderAlt, borderTopLeftRadius: 12, borderBottomLeftRadius: 12, paddingHorizontal: 14, paddingVertical: 14, justifyContent: 'center' },
+  prefixText: { color: C.muted2, fontSize: 16, fontWeight: '600', fontFamily: F.medium },
   prefixInput: { borderTopLeftRadius: 0, borderBottomLeftRadius: 0 },
   passwordRow: { flexDirection: 'row', alignItems: 'center' },
   passwordInput: { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
-  eyeBtn: { backgroundColor: C.bg, borderWidth: 1, borderLeftWidth: 0, borderColor: C.border, borderTopRightRadius: 12, borderBottomRightRadius: 12, paddingHorizontal: 14, paddingVertical: 14, justifyContent: 'center' },
+  eyeBtn: { backgroundColor: C.bg, borderWidth: 1, borderLeftWidth: 0, borderColor: C.borderAlt, borderTopRightRadius: 12, borderBottomRightRadius: 12, paddingHorizontal: 14, paddingVertical: 14, justifyContent: 'center' },
   strengthRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
   strengthTrack: { flex: 1, height: 3, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 2, overflow: 'hidden' },
   strengthFill: { height: '100%', borderRadius: 2 },
-  strengthLabel: { fontSize: 11, fontWeight: '700', minWidth: 60, textAlign: 'right' },
+  strengthLabel: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, minWidth: 60, textAlign: 'right' },
   primaryBtn: { backgroundColor: C.primary, borderRadius: 14, paddingVertical: 16, alignItems: 'center', marginTop: 4 },
   btnDisabled: { opacity: 0.6 },
-  primaryBtnText: { color: '#000', fontSize: 16, fontWeight: '800', letterSpacing: 0.2 },
+  primaryBtnText: { color: '#000', fontSize: 16, fontWeight: '800', fontFamily: F.disp, letterSpacing: 0.2 },
   loginLink: { alignItems: 'center', marginTop: 24 },
-  loginLinkText: { color: C.muted, fontSize: 14 },
-  legalText: { color: C.muted, fontSize: 11, textAlign: 'center', marginTop: 16, lineHeight: 17, paddingHorizontal: 16 },
-  legalLink: { color: C.primary, fontWeight: '600' },
-  socialBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)', borderRadius: 14,
-    paddingVertical: 14, backgroundColor: 'rgba(255,255,255,0.06)', marginBottom: 10,
-  },
-  facebookBtn: { backgroundColor: '#1877F2', borderColor: '#1877F2' },
-  socialIcon: { fontSize: 17, fontWeight: '800', color: C.text, width: 20, textAlign: 'center' },
-  socialBtnText: { fontSize: 15, fontWeight: '700', color: C.text },
+  loginLinkText: { color: C.muted2, fontSize: 14 },
+  legalText: { color: C.muted2, fontSize: 11, textAlign: 'center', marginTop: 16, lineHeight: 17, paddingHorizontal: 16 },
+  legalLink: { color: C.primary, fontWeight: '600', fontFamily: F.medium },
   divider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 20 },
   dividerLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.07)' },
   dividerText: { color: C.dimmed, fontSize: 12 },

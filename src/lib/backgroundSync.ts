@@ -5,24 +5,27 @@
  * (the minimum Android allows for background work).
  *
  * On Android  → polls Health Connect for new activities
- * On iOS      → this task IS the background sync. react-native-health has no
- *               workout observer / background delivery API, so workouts and
- *               steps are only synced when iOS grants this fetch task time
- *               (or when the user foregrounds the app).
+ * On iOS      → HealthKit background delivery handles this natively via
+ *               observeWorkouts() registered in healthKit.ts; we still
+ *               run a secondary fetch task as a safety net for steps.
  *
  * Register this task before the NavigationContainer mounts (in App.tsx).
  */
 
 import * as BackgroundFetch from 'expo-background-fetch';
 import * as TaskManager from 'expo-task-manager';
-import { Platform } from 'react-native';
+import { DeviceEventEmitter, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
+import { logger } from './logger';
+import { NATIVE_ACTIVITY_SYNCED } from './dailyStreak';
 import { pollHealthConnect } from './healthConnect';
 import { syncRecentWorkouts, syncTodaySteps } from './healthKit';
+import { syncStrava } from './strava';
 
-export const BACKGROUND_SYNC_TASK = 'streakwar-health-sync';
+const BACKGROUND_SYNC_TASK = 'streakwar-health-sync';
 const USER_ID_KEY = 'streakwar_user_id';
+const nativeProvider = Platform.select({ ios: 'apple_health', android: 'health_connect' });
 
 /** Call this when the user logs in to persist their ID for background tasks */
 export async function persistUserId(userId: string) {
@@ -32,6 +35,37 @@ export async function persistUserId(userId: string) {
 /** Call this when the user logs out */
 export async function clearUserId() {
   await AsyncStorage.removeItem(USER_ID_KEY);
+}
+
+export async function isNativeHealthSyncEnabled(userId: string): Promise<boolean> {
+  if (!nativeProvider) return false;
+  const { data, error } = await supabase
+    .from('device_connections')
+    .select('is_active')
+    .eq('user_id', userId)
+    .eq('provider', nativeProvider)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.is_active === true;
+}
+
+export async function recordNativeSync(userId: string, provider = nativeProvider): Promise<void> {
+  const { error } = await supabase
+    .from('device_connections')
+    .update({ last_synced_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .eq('provider', provider)
+    .eq('is_active', true);
+  if (error) throw error;
+  DeviceEventEmitter.emit(NATIVE_ACTIVITY_SYNCED, userId);
+}
+
+export async function syncHealthConnectOnOpen(userId: string): Promise<void> {
+  if (Platform.OS !== 'android' || !await isNativeHealthSyncEnabled(userId)) return;
+  const { data } = await supabase.auth.getSession();
+  if (data.session?.user.id !== userId) return;
+  const count = await pollHealthConnect(userId);
+  if (count !== null) await recordNativeSync(userId);
 }
 
 // Define the task before any component mounts
@@ -46,43 +80,35 @@ TaskManager.defineTask(BACKGROUND_SYNC_TASK, async () => {
       const { data } = await supabase.auth.refreshSession();
       session = data.session;
     }
-    if (!session) return BackgroundFetch.BackgroundFetchResult.Failed;
+    if (session?.user.id !== userId) return BackgroundFetch.BackgroundFetchResult.Failed;
+    const stravaSync = syncStrava(userId).catch(() => 'skipped');
+    if (!await isNativeHealthSyncEnabled(userId)) return await stravaSync === 'synced'
+      ? BackgroundFetch.BackgroundFetchResult.NewData
+      : BackgroundFetch.BackgroundFetchResult.NoData;
 
     let synced = 0;
-    let syncRan = false;
 
     if (Platform.OS === 'android') {
-      const result = await pollHealthConnect(userId);
-      synced += result.synced;
-      // If the poll was skipped (permissions revoked, HC unavailable) we must
-      // NOT bump last_synced_at — the staleness warning relies on it going stale.
-      syncRan = result.ranWithPermissions;
+      const count = await pollHealthConnect(userId);
+      if (count === null) return BackgroundFetch.BackgroundFetchResult.Failed;
+      synced = count;
     } else if (Platform.OS === 'ios') {
-      // Steps and recent workouts are independent — run in parallel.
-      // Both initialize HealthKit themselves in this headless launch.
+      // Steps and recent workouts are independent — run in parallel
       const [, workoutsSynced] = await Promise.all([
         syncTodaySteps(userId),
         syncRecentWorkouts(userId),
       ]);
-      synced += workoutsSynced;
-      syncRan = true;
+      if (workoutsSynced === null) return BackgroundFetch.BackgroundFetchResult.Failed;
+      synced = workoutsSynced;
     }
 
-    // Update last_synced_at only when a sync actually ran with permissions
-    // (even if it found 0 new workouts).
-    if (syncRan) {
-      await supabase
-        .from('device_connections')
-        .update({ last_synced_at: new Date().toISOString() })
-        .eq('user_id', userId)
-        .in('provider', Platform.OS === 'ios' ? ['apple_health'] : ['health_connect']);
-    }
+    await recordNativeSync(userId);
 
-    return synced > 0
+    return synced > 0 || await stravaSync === 'synced'
       ? BackgroundFetch.BackgroundFetchResult.NewData
       : BackgroundFetch.BackgroundFetchResult.NoData;
   } catch (err) {
-    console.warn('[BackgroundSync] task error:', err);
+    logger.warn('[BackgroundSync] task error:', err);
     return BackgroundFetch.BackgroundFetchResult.Failed;
   }
 });
@@ -107,7 +133,7 @@ export async function registerBackgroundSync(): Promise<void> {
       });
     }
   } catch (err) {
-    console.warn('[BackgroundSync] register failed:', err);
+    logger.warn('[BackgroundSync] register failed:', err);
   }
 }
 
@@ -119,6 +145,6 @@ export async function unregisterBackgroundSync(): Promise<void> {
       await BackgroundFetch.unregisterTaskAsync(BACKGROUND_SYNC_TASK);
     }
   } catch (err) {
-    console.warn('[BackgroundSync] unregister failed:', err);
+    logger.warn('[BackgroundSync] unregister failed:', err);
   }
 }

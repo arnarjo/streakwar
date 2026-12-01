@@ -1,90 +1,96 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  StatusBar, RefreshControl, Share, Alert, ActivityIndicator,
+  StatusBar, RefreshControl, Share, Image, Alert, ActivityIndicator, ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import type { RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../navigation/RootNavigator';
 import ViewShot from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkoutFeed } from '../hooks/useWorkoutFeed';
+import { useCooperativeProgress } from '../hooks/useCooperativeProgress';
+import { CooperativeGoalCard } from '../components/CooperativeGoalCard';
+import { toLocalDate } from '../lib/dateUtils';
 import { useChallengeMessages, TRASH_TALK_MESSAGES } from '../hooks/useChallengeMessages';
 import WorkoutPostCard from '../components/WorkoutPostCard';
 import ShareCard from '../components/ShareCard';
-import Podium from '../components/challengeDetail/Podium';
-import LeaderboardRow from '../components/challengeDetail/LeaderboardRow';
-import type { FitnessChallenge, ChallengeParticipant, WorkoutComment } from '../types/database';
-import { SCORING_MODE_LABELS, TIE_BREAK_LABELS } from '../types/database';
+import type { FitnessChallenge } from '../types/database';
+import { SCORING_MODE_LABELS } from '../types/database';
 import { format, parseISO } from 'date-fns';
-import { C } from '../theme';
-import type { RootStackNavigationProp, RootStackRouteProp } from '../navigation/types';
+import { C, F } from '../theme';
+import { formatChallengeInvite, getInitials } from '../lib/utils';
+import { useChallengeStandings, STANDINGS_PAGE_SIZE } from '../hooks/useChallengeStandings';
+import { rankColor } from '../lib/rankUtils';
 
 type Tab = 'leaderboard' | 'feed' | 'banter' | 'info';
+const PODIUM_ORDER = [2, 1, 3] as const;
+const PODIUM_HEIGHT = { 1: 90, 2: 70, 3: 60 } as const;
 
 export default function ChallengeDetailScreen() {
   const { profile } = useAuth();
-  const navigation = useNavigation<RootStackNavigationProp>();
-  const route = useRoute<RootStackRouteProp<'ChallengeDetail'>>();
-  const challengeId = route.params?.challengeId as string;
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList, 'ChallengeDetail'>>();
+  const route = useRoute<RouteProp<RootStackParamList, 'ChallengeDetail'>>();
+  const challengeId = route.params.challengeId;
 
-  const [challenge, setChallenge] = useState<FitnessChallenge | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  const [participants, setParticipants] = useState<ChallengeParticipant[]>([]);
+  const scope = (profile?.id ?? '') + '/' + challengeId;
+  const [loaded, setLoaded] = useState<{ scope: string; challenge: FitnessChallenge | null } | null>(null);
+  const challenge = loaded?.scope === scope ? loaded.challenge : null;
+  const loadError = loaded?.scope === scope && !loaded.challenge;
+  const loadRequest = useRef(0);
+  const today = toLocalDate(new Date());
+  const cooperativeGoal = challenge?.cooperative_goal_days ?? undefined;
+  const goalProgress = useCooperativeProgress(cooperativeGoal ? challengeId : undefined, profile?.id, today);
+  const refreshGoal = goalProgress.refresh;
   const [tab, setTab] = useState<Tab>('leaderboard');
+  const standings = useChallengeStandings(challengeId, profile?.id ?? '',
+    challenge?.id === challengeId && !cooperativeGoal && tab === 'leaderboard');
+  const { refresh: loadParticipants } = standings;
   const [refreshing, setRefreshing] = useState(false);
   const [sharingCard, setSharingCard] = useState(false);
   const shareCardRef = useRef<ViewShot>(null);
 
-  const { feed, loading: feedLoading, fetchFeed, toggleReaction, fetchComments, addComment, deleteWorkout } = useWorkoutFeed(profile?.id ?? '');
-  const { messages: banterMessages, sendMessage, fetch: fetchBanter } = useChallengeMessages(challengeId, profile?.id ?? '');
+  const { feed, loading: feedLoading, feedError, fetchFeed, toggleReaction, fetchComments, addComment, deleteWorkout } = useWorkoutFeed(profile?.id ?? '', { challengeId });
+  const { messages: banterMessages, sendMessage, fetch: fetchBanter, failed: banterFailed, loading: banterLoading, sending } =
+    useChallengeMessages(challengeId, profile?.id ?? '', tab === 'banter');
 
   const loadChallenge = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('fitness_challenges')
-      .select('*, creator:profiles!fitness_challenges_created_by_fkey(id, username, full_name, avatar_url)')
-      .eq('id', challengeId)
-      .single();
-    if (error || !data) { setLoadError(true); return; }
-    setLoadError(false);
-    setChallenge(data);
-  }, [challengeId]);
-
-  const loadParticipants = useCallback(async () => {
-    const { data } = await supabase
-      .from('challenge_participants')
-      .select('*, profile:profiles(id, username, full_name, avatar_url)')
-      .eq('challenge_id', challengeId)
-      .order('score', { ascending: false });
-    if (data) setParticipants(data);
-  }, [challengeId]);
+    const request = ++loadRequest.current;
+    try {
+      const { data, error } = await supabase.from('fitness_challenges')
+        .select('*').eq('id', challengeId).single();
+      if (error || !data) throw new Error('Challenge unavailable');
+      if (request === loadRequest.current) setLoaded({ scope, challenge: data });
+    } catch {
+      if (request === loadRequest.current) setLoaded({ scope, challenge: null });
+    }
+  }, [challengeId, scope]);
 
   useEffect(() => {
     loadChallenge();
-    loadParticipants();
-    fetchFeed(challengeId);
-    fetchBanter();
-
-    const channel = supabase
-      .channel(`challenge_${challengeId}_${Date.now()}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'challenge_participants', filter: `challenge_id=eq.${challengeId}` }, loadParticipants)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'workout_posts', filter: `challenge_id=eq.${challengeId}` }, () => fetchFeed(challengeId))
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
-  }, [challengeId]);
+    fetchFeed();
+    return () => { loadRequest.current++; };
+  }, [fetchFeed, loadChallenge]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([loadChallenge(), loadParticipants(), fetchFeed(challengeId)]);
-    setRefreshing(false);
-  }, [challengeId]);
+    try {
+      await Promise.all([loadChallenge(), loadParticipants(), fetchFeed(), refreshGoal()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchFeed, loadChallenge, loadParticipants, refreshGoal]);
 
   async function shareInvite() {
     if (!challenge) return;
-    const msg = `Let's compete together on StreakWar! 🔥\n\nJoin "${challenge.name}" — run, move, and rack up points.\n\nCode: ${challenge.invite_code}\n\nDownload StreakWar: https://streakwar.is`;
-    await Share.share({ message: msg, title: `Invite to ${challenge.name}` });
+    await Share.share({
+      message: formatChallengeInvite(challenge.name, challenge.invite_code),
+      title: `Invite to ${challenge.name}`,
+    });
   }
 
   async function shareMyRank() {
@@ -93,7 +99,7 @@ export default function ChallengeDetailScreen() {
     if (!canShare) {
       // Fallback to text share if image sharing not available
       await Share.share({
-        message: `I'm #${myParticipant.rank ?? '?'} in "${challenge.name}" with ${myParticipant.score} points on StreakWar! 💪\n\nCode: ${challenge.invite_code}`,
+        message: `I'm #${myParticipant.rank ?? '?'} in "${challenge.name}" with ${myParticipant.score} points on StreakWar! 💪`,
       });
       return;
     }
@@ -112,60 +118,49 @@ export default function ChallengeDetailScreen() {
     }
   }
 
+  if (loadError) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 }}>
+        <Text style={{ color: C.muted, fontSize: 16, textAlign: 'center' }}>Could not load challenge.</Text>
+        <TouchableOpacity accessibilityRole="button"
+          onPress={loadChallenge}
+          style={{ backgroundColor: C.primary, borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12 }}
+        >
+          <Text style={{ color: '#000', fontWeight: '700', fontSize: 15 }}>Try again</Text>
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" onPress={() => navigation.goBack()} style={s.feedRetry}>
+          <Text style={s.feedRetryText}>Go back</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
+
   if (!challenge) return (
-    <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', gap: 16, paddingHorizontal: 32 }}>
-      {loadError ? (
-        <>
-          <Text style={{ fontSize: 15, color: C.text, fontWeight: '700', textAlign: 'center' }}>
-            Couldn't load this challenge
-          </Text>
-          <Text style={{ fontSize: 13, color: C.muted, textAlign: 'center' }}>
-            Check your connection and try again.
-          </Text>
-          <TouchableOpacity
-            style={{ backgroundColor: C.primary, borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12 }}
-            onPress={() => { setLoadError(false); loadChallenge(); loadParticipants(); fetchFeed(challengeId); }}
-            accessibilityRole="button"
-          >
-            <Text style={{ color: '#000', fontWeight: '800', fontSize: 14 }}>Retry</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button">
-            <Text style={{ color: C.muted, fontSize: 13, fontWeight: '600' }}>Go back</Text>
-          </TouchableOpacity>
-        </>
-      ) : (
-        <ActivityIndicator color={C.green ?? '#22C55E'} size="large" />
-      )}
+    <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }}>
+      <ActivityIndicator color={C.success ?? '#22C55E'} size="large" />
     </View>
   );
 
-  const myParticipant = participants.find(p => p.user_id === profile?.id);
-  const podium = participants.slice(0, 3);
-  const rest = participants.slice(3);
+  const canCheckIn = challenge.status !== 'completed' && challenge.start_date <= today && today <= challenge.end_date;
+  const board = standings.snapshot;
+  const myParticipant = board?.mine;
+  const participants = board?.rows ?? [];
+  const page = board?.number ?? 0;
+  const podium = page === 0 ? participants.slice(0, 3) : [];
+  const rest = participants.slice(podium.length);
 
-  function handleFetchComments(postId: string): Promise<WorkoutComment[]> {
-    return fetchComments(postId);
-  }
-  function handleAddComment(postId: string, content: string): Promise<{ error: string | null }> {
-    return addComment(postId, content);
-  }
 
   return (
-    <SafeAreaView style={s.container} edges={['top']}>
+    <SafeAreaView style={s.container} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
 
       {/* Nav bar */}
       <View style={s.navBar}>
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          style={s.backBtn}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
+        <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Back">
           <Text style={s.backText}>←</Text>
         </TouchableOpacity>
-        <Text style={s.navTitle} numberOfLines={1}>{challenge.name}</Text>
-        <TouchableOpacity onPress={shareInvite} style={s.shareBtn}>
+        <Text style={s.navTitle} numberOfLines={1} accessibilityRole="header">{challenge.name}</Text>
+        <TouchableOpacity onPress={shareInvite} style={s.shareBtn} accessibilityRole="button" accessibilityLabel="Share invite code">
           <Text style={s.shareText}>Share</Text>
         </TouchableOpacity>
       </View>
@@ -177,17 +172,40 @@ export default function ChallengeDetailScreen() {
             key={t}
             style={[s.tab, tab === t && s.tabActive]}
             onPress={() => setTab(t)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === t }}
           >
             <Text style={[s.tabText, tab === t && s.tabTextActive]}>
-              {t === 'leaderboard' ? '🏆 Leaderboard' : t === 'feed' ? '📸 Feed' : t === 'banter' ? '💬 Banter' : 'ℹ️ Info'}
+              {t === 'leaderboard' ? (cooperativeGoal ? 'Progress' : '🏆 Leaderboard') : t === 'feed' ? '📸 Feed' : t === 'banter' ? '💬 Banter' : 'ℹ️ Info'}
             </Text>
           </TouchableOpacity>
         ))}
       </View>
 
       {/* Leaderboard tab */}
-      {tab === 'leaderboard' && (
+      {tab === 'leaderboard' && !!cooperativeGoal && (
+        <ScrollView
+          contentContainerStyle={s.list}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.primary} />}
+        >
+          <CooperativeGoalCard
+            players={goalProgress.players}
+            error={goalProgress.error}
+            onRetry={goalProgress.refresh}
+            userId={profile?.id ?? ''}
+            goal={cooperativeGoal}
+            checkedInToday={goalProgress.checkedInToday}
+            onInvite={shareInvite}
+            onLog={canCheckIn ? () => navigation.navigate('LogWorkout', {
+              challengeId, challengeName: challenge.name, cooperativeGoal,
+              challengeDates: { start: challenge.start_date, end: challenge.end_date },
+            }) : undefined}
+          />
+        </ScrollView>
+      )}
+      {tab === 'leaderboard' && !cooperativeGoal && (
         <FlatList
+          key={page}
           data={rest}
           keyExtractor={p => p.id}
           contentContainerStyle={s.list}
@@ -195,6 +213,12 @@ export default function ChallengeDetailScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.primary} />}
           ListHeaderComponent={
             <>
+              {standings.error && (
+                <TouchableOpacity accessibilityRole="button" onPress={loadParticipants}>
+                  <Text style={s.pageAction}>Could not load standings. Tap to retry.</Text>
+                </TouchableOpacity>
+              )}
+              {!board && !standings.error && <ActivityIndicator color={C.primary} />}
               {/* My rank card */}
               {myParticipant && (
                 <View style={s.myRankCard}>
@@ -220,16 +244,69 @@ export default function ChallengeDetailScreen() {
               )}
 
               {/* Podium */}
-              <Podium podium={podium} />
+              {podium.length > 0 && (
+                <View style={s.podium}>
+                  {PODIUM_ORDER.map(rank => {
+                    const p = podium[rank - 1];
+                    if (!p) return <View key={rank} style={s.podiumSlot} />;
+                    const name = p.profile?.full_name ?? p.profile?.username ?? 'Participant';
+                    const color = rankColor(rank);
+                    return (
+                      <View key={p.id} style={s.podiumSlot} accessible accessibilityLabel={`Position ${rank}, ${name}, ${p.score} points`}>
+                        <Text style={s.podiumScore}>{p.score}</Text>
+                        <View style={[s.podiumAvatar, { borderColor: color }]}>
+                          {p.profile?.avatar_url
+                            ? <Image source={{ uri: p.profile.avatar_url }} style={s.podiumAvatarImg} />
+                            : <Text style={[s.podiumAvatarText, { color }]}>{getInitials(name)}</Text>
+                          }
+                        </View>
+                        <View style={[s.podiumBar, { height: PODIUM_HEIGHT[rank], backgroundColor: color + '30', borderColor: color + '60' }]}>
+                          <Text style={[s.podiumRankNum, { color }]}>#{rank}</Text>
+                        </View>
+                        <Text style={s.podiumName} numberOfLines={1}>{p.profile?.username}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
 
               {rest.length > 0 && (
                 <Text style={s.restLabel}>Full leaderboard</Text>
               )}
             </>
           }
-          renderItem={({ item, index }) => (
-            <LeaderboardRow item={item} rank={index + 4} isMe={item.user_id === profile?.id} />
-          )}
+          ListFooterComponent={board && board.total > STANDINGS_PAGE_SIZE ? (
+            <View style={s.pageNav}>
+              <TouchableOpacity accessibilityRole="button" disabled={page === 0}
+                onPress={() => standings.setPage(page - 1)}>
+                <Text style={[s.pageAction, page === 0 && s.disabled]}>Previous</Text>
+              </TouchableOpacity>
+              <Text style={s.pageRange}>{page * STANDINGS_PAGE_SIZE + 1}–{page * STANDINGS_PAGE_SIZE + participants.length} of {board.total.toLocaleString('en-US')}</Text>
+              <TouchableOpacity accessibilityRole="button" disabled={(page + 1) * STANDINGS_PAGE_SIZE >= board.total}
+                onPress={() => standings.setPage(page + 1)}>
+                <Text style={[s.pageAction, (page + 1) * STANDINGS_PAGE_SIZE >= board.total && s.disabled]}>Next</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          renderItem={({ item, index }) => {
+            const rank = page * STANDINGS_PAGE_SIZE + podium.length + index + 1;
+            const initials = (item.profile?.full_name ?? item.profile?.username ?? '?')
+              .split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase();
+            const isMe = item.user_id === profile?.id;
+            return (
+              <View style={[s.rankRow, isMe && s.rankRowMe]}>
+                <Text style={s.rankNum}>#{rank}</Text>
+                <View style={[s.rankAvatar, isMe && { borderColor: C.primary }]}>
+                  <Text style={[s.rankAvatarText, isMe && { color: C.primary }]}>{initials}</Text>
+                </View>
+                <Text style={[s.rankName, isMe && { color: C.primary }]} numberOfLines={1}>
+                  {item.profile?.username}
+                  {isMe ? ' (you)' : ''}
+                </Text>
+                <Text style={s.rankScore}>{item.score} pts</Text>
+              </View>
+            );
+          }}
         />
       )}
 
@@ -240,23 +317,32 @@ export default function ChallengeDetailScreen() {
           keyExtractor={p => p.id}
           contentContainerStyle={s.list}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={feedLoading} onRefresh={() => fetchFeed(challengeId)} tintColor={C.primary} />}
+          refreshControl={<RefreshControl refreshing={feedLoading} onRefresh={fetchFeed} tintColor={C.primary} />}
           renderItem={({ item }) => (
             <WorkoutPostCard
               post={item}
               currentUserId={profile?.id}
               onReact={toggleReaction}
-              onFetchComments={handleFetchComments}
-              onAddComment={handleAddComment}
+              onFetchComments={fetchComments}
+              onAddComment={addComment}
               onEdit={(post) => navigation.navigate('LogWorkout', { editWorkout: post })}
               onDelete={(postId) => deleteWorkout(postId)}
+              onBlock={() => { void fetchFeed(); void fetchBanter(); }}
             />
           )}
-          ListEmptyComponent={
-            <View style={s.empty}>
-              <Text style={s.emptyText}>No workouts logged yet</Text>
+          ListHeaderComponent={feedError ? (
+            <View style={s.empty} accessibilityLiveRegion="polite">
+              <Text style={s.emptyText}>{feedError}</Text>
+              <TouchableOpacity onPress={fetchFeed} accessibilityRole="button" style={s.feedRetry}>
+                <Text style={s.feedRetryText}>Try again</Text>
+              </TouchableOpacity>
             </View>
-          }
+          ) : null}
+          ListEmptyComponent={!feedLoading && !feedError ? (
+            <View style={s.empty}>
+              <Text style={s.emptyText}>No shared workouts yet. Log a workout in this challenge to share it here.</Text>
+            </View>
+          ) : null}
         />
       )}
 
@@ -268,7 +354,12 @@ export default function ChallengeDetailScreen() {
               <TouchableOpacity
                 key={key}
                 style={s.trashBtn}
-                onPress={() => sendMessage(key)}
+                accessibilityRole="button"
+                disabled={sending}
+                onPress={async () => {
+                  const error = await sendMessage(key);
+                  if (error) Alert.alert('Message', error);
+                }}
                 activeOpacity={0.75}
               >
                 <Text style={s.trashBtnText}>{text}</Text>
@@ -277,6 +368,10 @@ export default function ChallengeDetailScreen() {
           </View>
           <FlatList
             data={banterMessages}
+            refreshControl={<RefreshControl refreshing={banterLoading} onRefresh={fetchBanter} tintColor={C.primary} />}
+            ListHeaderComponent={banterFailed ? <TouchableOpacity accessibilityRole="button" onPress={fetchBanter} style={s.feedRetry}>
+              <Text style={s.feedRetryText}>Could not load messages. Tap to retry.</Text>
+            </TouchableOpacity> : null}
             keyExtractor={m => m.id}
             contentContainerStyle={s.messageList}
             renderItem={({ item }) => (
@@ -287,11 +382,11 @@ export default function ChallengeDetailScreen() {
                 <Text style={s.messageText}>{TRASH_TALK_MESSAGES[item.message_key]}</Text>
               </View>
             )}
-            ListEmptyComponent={
+            ListEmptyComponent={!banterFailed && !banterLoading ? (
               <View style={s.emptyBanter}>
                 <Text style={s.emptyBanterText}>No trash talk yet — send the first shot 💬</Text>
               </View>
-            }
+            ) : null}
           />
         </View>
       )}
@@ -328,18 +423,8 @@ export default function ChallengeDetailScreen() {
               </View>
 
               <View style={s.infoCard}>
-                <Text style={s.infoLabel}>TIEBREAKER</Text>
-                <Text style={s.infoValue}>{TIE_BREAK_LABELS[challenge.tie_break_rule]}</Text>
-              </View>
-
-              <View style={s.infoCard}>
                 <Text style={s.infoLabel}>BACKLOG</Text>
                 <Text style={s.infoValue}>Up to {challenge.backlog_days_allowed} days back</Text>
-              </View>
-
-              <View style={s.infoCard}>
-                <Text style={s.infoLabel}>PHOTO PROOF</Text>
-                <Text style={s.infoValue}>{challenge.require_photo_proof ? 'Required' : 'Optional'}</Text>
               </View>
 
               <View style={s.infoCard}>
@@ -358,7 +443,7 @@ export default function ChallengeDetailScreen() {
       )}
 
       {/* Off-screen ShareCard captured by ViewShot — not visible to user */}
-      {myParticipant && profile && (
+      {!cooperativeGoal && myParticipant && profile && (
         <ViewShot
           ref={shareCardRef}
           options={{ format: 'png', quality: 1.0 }}
@@ -370,7 +455,6 @@ export default function ChallengeDetailScreen() {
             rank={myParticipant.rank}
             score={myParticipant.score}
             username={profile.username}
-            inviteCode={challenge.invite_code}
           />
         </ViewShot>
       )}
@@ -379,6 +463,8 @@ export default function ChallengeDetailScreen() {
 }
 
 const s = StyleSheet.create({
+  feedRetry: { padding: 12, minHeight: 44, justifyContent: 'center' },
+  feedRetryText: { color: C.primary, fontFamily: F.bold },
   container: { flex: 1, backgroundColor: C.bg },
   navBar: {
     flexDirection: 'row',
@@ -387,11 +473,11 @@ const s = StyleSheet.create({
     paddingVertical: 12,
     gap: 8,
   },
-  backBtn: { padding: 4 },
+  backBtn: { padding: 12, minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   backText: { fontSize: 22, color: C.text },
-  navTitle: { flex: 1, fontSize: 17, fontWeight: '700', color: C.text },
+  navTitle: { flex: 1, fontSize: 17, fontWeight: '700', fontFamily: F.bold, color: C.text },
   shareBtn: { padding: 4 },
-  shareText: { color: C.primary, fontWeight: '700', fontSize: 14 },
+  shareText: { color: C.primary, fontWeight: '700', fontFamily: F.bold, fontSize: 14 },
 
   tabs: {
     flexDirection: 'row',
@@ -407,13 +493,12 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.05)',
   },
   tabActive: { backgroundColor: C.primary + '20', borderWidth: 1, borderColor: C.primary + '40' },
-  tabText: { fontSize: 12, color: C.muted, fontWeight: '600' },
+  tabText: { fontSize: 12, color: C.muted2, fontWeight: '600', fontFamily: F.medium },
   tabTextActive: { color: C.primary },
 
   list: { paddingHorizontal: 16, paddingBottom: 100 },
-  restLabel: { fontSize: 12, fontWeight: '700', color: C.muted, letterSpacing: 0.5, marginBottom: 8, marginTop: 4 },
   empty: { alignItems: 'center', paddingTop: 48 },
-  emptyText: { color: C.muted, fontSize: 14 },
+  emptyText: { color: C.muted2, fontSize: 14 },
 
   myRankCard: {
     backgroundColor: C.primary + '12',
@@ -424,18 +509,85 @@ const s = StyleSheet.create({
     marginBottom: 16,
     gap: 6,
   },
-  myRankLabel: { fontSize: 11, fontWeight: '700', color: C.primary, letterSpacing: 1 },
+  myRankLabel: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.primary, letterSpacing: 1 },
   myRankRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  myRankNum: { fontSize: 24, fontWeight: '900', color: C.primary },
-  myRankScore: { fontSize: 16, fontWeight: '600', color: C.text, flex: 1 },
+  myRankNum: { fontSize: 24, fontWeight: '900', fontFamily: F.disp, color: C.primary },
+  myRankScore: { fontSize: 16, fontWeight: '600', fontFamily: F.medium, color: C.text, flex: 1 },
   logWorkoutBtn: {
     backgroundColor: C.primary,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  logWorkoutBtnText: { color: '#000', fontWeight: '800', fontSize: 12 },
+  logWorkoutBtnText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 12 },
 
+  podium: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    marginBottom: 16,
+    paddingHorizontal: 8,
+    gap: 4,
+  },
+  podiumSlot: { flex: 1, alignItems: 'center', gap: 4 },
+  podiumScore: { fontSize: 11, color: C.muted2, fontWeight: '600', fontFamily: F.medium },
+  podiumAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 2,
+    backgroundColor: C.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  podiumAvatarImg: { width: 44, height: 44, borderRadius: 22 },
+  podiumAvatarText: { fontSize: 16, fontWeight: '800', fontFamily: F.disp },
+  podiumBar: {
+    width: '100%',
+    borderWidth: 1,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderTopLeftRadius: 8,
+    borderTopRightRadius: 8,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  podiumRankNum: { fontSize: 16, fontWeight: '900', fontFamily: F.disp, paddingVertical: 4 },
+  podiumName: { fontSize: 11, color: C.muted2, fontWeight: '600', fontFamily: F.medium, textAlign: 'center' },
+  restLabel: { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.muted2, letterSpacing: 0.5, marginBottom: 8, marginTop: 4 },
+
+  pageNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pageAction: { color: C.primary, paddingVertical: 14, paddingHorizontal: 6, fontFamily: F.bold },
+  pageRange: { color: C.muted2, fontFamily: F.medium },
+  disabled: { opacity: 0.4 },
+  rankRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: C.card,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 6,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  rankRowMe: { borderColor: C.primary + '40', backgroundColor: C.primary + '08' },
+  rankNum: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.muted2, minWidth: 40 },
+  rankAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  rankAvatarText: { fontSize: 13, fontWeight: '700', fontFamily: F.bold, color: C.muted2 },
+  rankName: { flex: 1, fontSize: 14, fontWeight: '600', fontFamily: F.medium, color: C.text },
+  rankScore: { fontSize: 14, fontWeight: '800', fontFamily: F.disp, color: C.text },
 
   infoCard: {
     backgroundColor: C.card,
@@ -445,7 +597,7 @@ const s = StyleSheet.create({
     padding: 14,
     gap: 4,
   },
-  infoLabel: { fontSize: 10, fontWeight: '700', color: C.muted, letterSpacing: 1.5 },
+  infoLabel: { fontSize: 10, fontWeight: '700', fontFamily: F.bold, color: C.muted2, letterSpacing: 1.5 },
   infoValue: { fontSize: 14, color: C.text, lineHeight: 20 },
   shareCardBtn: {
     backgroundColor: C.primary,
@@ -453,14 +605,14 @@ const s = StyleSheet.create({
     paddingVertical: 14,
     alignItems: 'center',
   },
-  shareCardBtnText: { color: '#000', fontWeight: '800', fontSize: 15 },
+  shareCardBtnText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 15 },
 
   trashGrid: { padding: 16, gap: 8 },
   trashBtn: { backgroundColor: '#151C24', borderWidth: 1, borderColor: 'rgba(255,255,255,0.07)', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 },
-  trashBtnText: { fontSize: 14, color: '#EEF4F8', fontWeight: '600' },
+  trashBtnText: { fontSize: 14, color: '#EEF4F8', fontWeight: '600', fontFamily: F.medium },
   messageList: { paddingHorizontal: 16, paddingBottom: 40 },
   messageRow: { backgroundColor: '#1E2A35', borderRadius: 10, padding: 12, marginBottom: 6 },
-  messageSender: { fontSize: 11, color: '#F97316', fontWeight: '700', marginBottom: 2 },
+  messageSender: { fontSize: 11, color: '#F97316', fontWeight: '700', fontFamily: F.bold, marginBottom: 2 },
   messageText: { fontSize: 14, color: '#EEF4F8' },
   emptyBanter: { alignItems: 'center', paddingTop: 32 },
   emptyBanterText: { fontSize: 14, color: '#4A6070', textAlign: 'center' },
@@ -473,7 +625,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   shareRankBtnBusy: { opacity: 0.5 },
-  shareRankBtnText: { color: C.primary, fontWeight: '700', fontSize: 13 },
+  shareRankBtnText: { color: C.primary, fontWeight: '700', fontFamily: F.bold, fontSize: 13 },
 
   offScreen: { position: 'absolute', top: -1000, left: -1000, opacity: 0 },
 });

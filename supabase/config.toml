@@ -397,6 +397,20 @@ s3_access_key = "env(S3_ACCESS_KEY)"
 # Configures AWS_SECRET_ACCESS_KEY for S3 bucket
 s3_secret_key = "env(S3_SECRET_KEY)"
 
+[functions.revenuecat-webhook]
+# RevenueCat authenticates with the shared bearer secret checked in the handler.
+verify_jwt = false
+
+[functions.weekly-league-reset]
+verify_jwt = false
+
+[functions.weekly-recap-notification]
+verify_jwt = false
+
+[functions.strava-sync]
+# Only the signed OAuth redirect is available without a user token.
+verify_jwt = false
+
 # [experimental.pgdelta]
 # When enabled, pg-delta becomes the active engine for supported schema flows.
 # enabled = false

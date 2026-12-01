@@ -2,7 +2,9 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "paths": { "@/*": ["./src/*"] }
   },
-  "exclude": ["node_modules", "examples", "supabase/functions"]
+  "include": ["App.tsx", "src/**/*.ts", "src/**/*.tsx"]
 }

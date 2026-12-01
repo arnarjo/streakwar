@@ -1,24 +1,14 @@
-/**
- * Google Health Connect integration (Android only)
- *
- * How it works:
- *  1. User grants Health Connect read permissions on first launch.
- *  2. A WorkManager background task (via expo-background-fetch) runs
- *     every 15 minutes and polls Health Connect for new activities
- *     since the last sync timestamp.
- *  3. New activities are posted to Supabase and points are awarded
- *     without the user needing to open the app.
- */
+/** Health Connect access for linked Android accounts. */
 
 import { Platform, Linking } from 'react-native';
-import Constants from 'expo-constants';
+import { logger } from './logger';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
-import { getActiveChallengeId } from './db';
 import { toLocalDate } from './dateUtils';
-import { mapHCExerciseType } from './healthMapping';
+import type { ActivityType } from '../types/database';
+import type { requestPermission, RecordResult } from 'react-native-health-connect';
 
-let HealthConnect: any = null;
+let HealthConnect: typeof import('react-native-health-connect') | null = null;
 
 if (Platform.OS === 'android') {
   try {
@@ -29,54 +19,110 @@ if (Platform.OS === 'android') {
 }
 
 const LAST_SYNC_KEY = 'health_connect_last_sync';
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Stores the last diagnostic message from initHealthConnect() for surface-level debugging.
-let _lastHCDebug = '';
-export function getLastHCDebug(): string { return _lastHCDebug; }
+type ImportedSession = {
+  key: string;
+  start: string;
+  end: string;
+  type: number;
+  startMs: number;
+  endMs: number;
+  originalIds: string[];
+};
 
-// Distance and ActiveCaloriesBurned are not yet used — only ExerciseSession and Steps.
+function groupSessions(records: RecordResult<'ExerciseSession'>[]): ImportedSession[] {
+  const sessions: ImportedSession[] = [];
+  const candidates = records.flatMap(record => {
+    const id = record.metadata?.id;
+    const startMs = Date.parse(record.startTime);
+    const endMs = Date.parse(record.endTime);
+    if (!id || !Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return [];
+    return [{ type: record.exerciseType, startMs, endMs, id }];
+  }).sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs || a.type - b.type);
+
+  for (const { type, startMs, endMs, id } of candidates) {
+    const key = `hc_session:${type}:${startMs}:${endMs}`;
+    let match: ImportedSession | undefined;
+    // Compare against the group's original boundaries so successive variants cannot drift.
+    for (let i = sessions.length - 1; i >= 0; i--) {
+      const session = sessions[i];
+      if (startMs - session.startMs > 60_000) break;
+      const overlap = Math.min(endMs, session.endMs) - startMs;
+      if (type === session.type && Math.abs(endMs - session.endMs) <= 60_000 &&
+          overlap * 10 >= Math.max(endMs - startMs, session.endMs - session.startMs) * 9) {
+        match = session;
+        break;
+      }
+    }
+    if (match) {
+      match.originalIds.push(key, id);
+    } else {
+      sessions.push({ key, type, startMs, endMs, start: new Date(startMs).toISOString(),
+        end: new Date(endMs).toISOString(), originalIds: [id] });
+    }
+  }
+  return sessions;
+}
+
 const HC_RECORD_TYPES = [
   'ExerciseSession',
   'Steps',
+  'Distance',
+  'ActiveCaloriesBurned',
 ] as const;
 
+function readableRecords(permissions: Awaited<ReturnType<typeof requestPermission>>) {
+  return new Set(permissions.flatMap(p => p.accessType === 'read' ? [p.recordType] : []));
+}
 
+function canSyncActivity(readable: ReturnType<typeof readableRecords>) {
+  return readable.has('ExerciseSession') || readable.has('Steps');
+}
 
+function mapHCExerciseType(code: number, types: typeof import('react-native-health-connect').ExerciseType): ActivityType {
+  const activity: Record<number, ActivityType> = {
+    [types.RUNNING]: 'run', [types.RUNNING_TREADMILL]: 'run',
+    [types.WALKING]: 'walk', [types.HIKING]: 'walk',
+    [types.BIKING]: 'cycle', [types.BIKING_STATIONARY]: 'cycle',
+    [types.SWIMMING_OPEN_WATER]: 'swim', [types.SWIMMING_POOL]: 'swim',
+    [types.STRENGTH_TRAINING]: 'lift', [types.WEIGHTLIFTING]: 'lift',
+    [types.YOGA]: 'yoga', [types.HIGH_INTENSITY_INTERVAL_TRAINING]: 'hiit',
+    [types.FENCING]: 'sport', [types.TABLE_TENNIS]: 'sport', [types.MARTIAL_ARTS]: 'sport',
+    [types.ICE_HOCKEY]: 'sport', [types.SNOWBOARDING]: 'sport',
+  };
+  return activity[code] ?? 'other';
+}
 
 /**
- * Requests Health Connect permissions and returns true if ExerciseSession was granted.
+ * Requests Health Connect permissions and returns true if workouts or steps can be read.
  * Requires MainActivity.kt to call HealthConnectPermissionDelegate.setPermissionDelegate(this)
  * in onCreate() (handled by plugins/withHealthConnectMainActivity.js).
  */
 export async function initHealthConnect(): Promise<boolean> {
   if (Platform.OS !== 'android' || !HealthConnect) {
-    _lastHCDebug = `FAIL: platform=${Platform.OS} packageLoaded=${!!HealthConnect}`;
     return false;
   }
   try {
     const { initialize, requestPermission, getGrantedPermissions } = HealthConnect;
     const available = await initialize();
     if (!available) {
-      _lastHCDebug = 'FAIL: initialize() returned false — HC not available on device';
       return false;
     }
 
     // Check already-granted permissions first — requestPermission() returns []
     // when called again on already-granted permissions on some HC versions.
-    const alreadyGranted: any[] = await getGrantedPermissions();
-    if (alreadyGranted.some((g: any) => g.recordType === 'ExerciseSession')) {
-      _lastHCDebug = `OK: already granted=${JSON.stringify(alreadyGranted)}`;
+    const alreadyGranted = await getGrantedPermissions();
+    if (canSyncActivity(readableRecords(alreadyGranted))) {
       return true;
     }
 
-    const requested = HC_RECORD_TYPES.map(type => ({ accessType: 'read', recordType: type }));
-    const granted: any[] = await requestPermission(requested);
-    _lastHCDebug = `OK: granted=${JSON.stringify(granted)} alreadyGranted=${JSON.stringify(alreadyGranted)}`;
+    const requested = HC_RECORD_TYPES.map(type => ({ accessType: 'read' as const, recordType: type }));
+    const granted = await requestPermission(requested);
 
-    return granted.some((g: any) => g.recordType === 'ExerciseSession');
-  } catch (e: any) {
-    _lastHCDebug = `CATCH: ${e?.message ?? String(e)}`;
-    console.warn('[HealthConnect] requestPermission failed:', e);
+    return canSyncActivity(readableRecords(granted));
+  } catch {
+    logger.warn('[HealthConnect] Permission request failed');
     return false;
   }
 }
@@ -111,7 +157,7 @@ export async function openHealthConnectPermissions(): Promise<boolean> {
 }
 
 /**
- * Returns true if ExerciseSession read permission has been granted in Health Connect.
+ * Returns true when the user allows workouts or daily steps to be read.
  * Pass stabilize=true after returning from HC settings — on OEM builds (Samsung, Xiaomi)
  * the client reconnects asynchronously after an app switch and needs a moment to settle.
  */
@@ -119,213 +165,166 @@ export async function checkHealthConnectGranted(stabilize = false): Promise<bool
   if (Platform.OS !== 'android' || !HealthConnect) return false;
   try {
     const { initialize, getGrantedPermissions } = HealthConnect;
-    console.log('[HealthConnect] Checking permissions, initializing...');
     const available = await initialize();
     if (!available) {
-      console.log('[HealthConnect] Not available during check');
       return false;
     }
     if (stabilize) {
       await new Promise(r => setTimeout(r, 600));
     }
-    const granted: any[] = await getGrantedPermissions();
-    console.log('[HealthConnect] Currently granted:', granted);
-    return granted.some((g: any) => g.recordType === 'ExerciseSession');
-  } catch (e) {
-    console.warn('[HealthConnect] checkHealthConnectGranted failed:', e);
+    const granted = await getGrantedPermissions();
+    return canSyncActivity(readableRecords(granted));
+  } catch {
+    logger.warn('[HealthConnect] Could not read permissions');
     return false;
   }
 }
 
-let _pollInFlight = false;
-
-export interface HealthPollResult {
-  /** Number of new rows written to Supabase */
-  synced: number;
-  /**
-   * True only when the poll actually ran with granted permissions.
-   * False when skipped (permissions revoked, HC unavailable, poll already
-   * in flight, wrong platform) — callers must NOT bump last_synced_at then,
-   * otherwise the staleness warning can never fire after a revocation.
-   */
-  ranWithPermissions: boolean;
-}
-
-const SKIPPED: HealthPollResult = { synced: 0, ranWithPermissions: false };
-
-// Re-read this far behind the stored cursor. The cursor is wall-clock time at
-// poll end, but readRecords filters by record time — a watch workout that
-// syncs into HC 30 minutes after it ended would otherwise fall behind the
-// cursor forever. Dedupe by external_activity_id makes re-reads safe.
-const CURSOR_OVERLAP_MS = 48 * 60 * 60 * 1000;
+const activePolls = new Map<string, Promise<number | null>>();
 
 /** Poll Health Connect for activities since the last sync and write new ones to Supabase */
-export async function pollHealthConnect(userId: string): Promise<HealthPollResult> {
-  if (Platform.OS !== 'android' || !HealthConnect) return SKIPPED;
-  if (_pollInFlight) return SKIPPED;
-  _pollInFlight = true;
+export function pollHealthConnect(userId: string): Promise<number | null> {
+  if (!userId || Platform.OS !== 'android' || !HealthConnect) return Promise.resolve(null);
+  const active = activePolls.get(userId);
+  if (active) return active;
 
-  const { initialize, readRecords } = HealthConnect;
-  const available = await initialize().catch(() => false);
-  if (!available) { _pollInFlight = false; return SKIPPED; }
+  const poll = syncHealthConnect(userId, HealthConnect).finally(() => { activePolls.delete(userId); });
+  activePolls.set(userId, poll);
+  return poll;
+}
 
-  // Check permissions before advancing the sync cursor — if permissions were
-  // revoked we must not advance LAST_SYNC_KEY or we'll lose historical data.
-  // No stabilize delay needed here; we're in a background poll, not a settings return.
-  const { getGrantedPermissions } = HealthConnect;
-  const granted: any[] = await getGrantedPermissions().catch(() => []);
-  if (!granted.some((g: any) => g.recordType === 'ExerciseSession')) {
-    console.log('[HealthConnect] poll skipped — permissions not granted');
-    _pollInFlight = false;
-    return SKIPPED;
-  }
-
-  const lastSyncRaw = await AsyncStorage.getItem(LAST_SYNC_KEY);
-  // Subtract the overlap from the stored cursor so late-arriving records
-  // (watch syncs, manual entries) are still picked up. First run: 7 days.
-  const startTime = lastSyncRaw
-    ? new Date(new Date(lastSyncRaw).getTime() - CURSOR_OVERLAP_MS).toISOString()
-    : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const endTime = new Date().toISOString();
-
+async function syncHealthConnect(userId: string, client: NonNullable<typeof HealthConnect>): Promise<number | null> {
   let synced = 0;
 
   try {
-    let insertFailed = false;
-    // Fetch once — reused by both the sessions batch and the steps insert
-    const challengeId = await getActiveChallengeId(userId);
+    const { initialize, getGrantedPermissions, readRecords, aggregateRecord, ExerciseType } = client;
+    if (!await initialize()) return null;
+    const readable = readableRecords(await getGrantedPermissions());
+    if (!canSyncActivity(readable)) return null;
+    const readWorkouts = readable.has('ExerciseSession');
 
-    const rawSessions = await readRecords('ExerciseSession', {
-      timeRangeFilter: { operator: 'between', startTime, endTime },
-    });
+    const cursorKey = `${LAST_SYNC_KEY}:${userId}`;
+    const previous = Date.parse(await AsyncStorage.getItem(cursorKey) ?? '');
+    const nowMs = Date.now();
+    const startTime = new Date(Number.isFinite(previous) && previous <= nowMs
+      ? Math.max(nowMs - 29 * DAY_MS, previous - 2 * DAY_MS)
+      : nowMs - 7 * DAY_MS).toISOString();
+    const endTime = new Date(nowMs).toISOString();
 
-    const sessionList = Array.isArray(rawSessions) ? rawSessions : (rawSessions?.records ?? []);
+    const records: RecordResult<'ExerciseSession'>[] = [];
+    let pageToken: string | undefined;
+    const seenTokens = new Set<string>();
+    while (readWorkouts) {
+      const page = await readRecords('ExerciseSession', {
+        timeRangeFilter: { operator: 'between', startTime, endTime },
+        ...(pageToken ? { pageToken } : {}),
+      });
+      records.push(...(Array.isArray(page) ? page : page.records));
+      const nextToken = Array.isArray(page) ? undefined : page.pageToken || undefined;
+      if (!nextToken) break;
+      if (seenTokens.has(nextToken)) throw new Error('Health Connect repeated its page token');
+      seenTokens.add(nextToken);
+      pageToken = nextToken;
+    }
 
-    if (sessionList.length > 0) {
-      // Single batch existence check instead of one SELECT per session
-      const externalIds = sessionList
-        .map((s: any) => String(s.metadata?.id))
-        .filter(Boolean);
-
-      const { data: existing } = await supabase
-        .from('workout_posts')
+    const sessions = groupSessions(records);
+    const keys = [...new Set(sessions.flatMap(session => [session.key, ...session.originalIds]))];
+    const saved = new Set<string>();
+    for (let i = 0; i < keys.length; i += 50) {
+      const { data, error } = await supabase.from('workout_posts')
         .select('external_activity_id')
         .eq('user_id', userId)
         .eq('source', 'health_connect')
-        .in('external_activity_id', externalIds);
+        .in('external_activity_id', keys.slice(i, i + 50));
+      if (error) throw error;
+      for (const row of data ?? []) saved.add(row.external_activity_id);
+    }
 
-      const existingSet = new Set(existing?.map((r: any) => r.external_activity_id) ?? []);
+    const pending = sessions.filter(s => !saved.has(s.key) && !s.originalIds.some(id => saved.has(id)));
+    for (let index = 0; index < pending.length; index += 20) {
+      const rows = await Promise.all(pending.slice(index, index + 20).map(async session => {
+        const timeRangeFilter = { operator: 'between' as const, startTime: session.start, endTime: session.end };
+        const [distance, energy] = await Promise.all([
+          readable.has('Distance')
+            ? aggregateRecord({ recordType: 'Distance', timeRangeFilter })
+            : null,
+          readable.has('ActiveCaloriesBurned')
+            ? aggregateRecord({ recordType: 'ActiveCaloriesBurned', timeRangeFilter })
+            : null,
+        ]);
+        const minutes = Math.round((Date.parse(session.end) - Date.parse(session.start)) / 60000);
+        const km = (distance?.DISTANCE?.inMeters ?? 0) / 1000;
+        const calories = Math.round(energy?.ACTIVE_CALORIES_TOTAL?.inKilocalories ?? 0);
+        return {
+          user_id: userId, challenge_id: null, activity_type: mapHCExerciseType(session.type, ExerciseType),
+          duration_minutes: minutes > 0 ? minutes : null, distance_km: km > 0 ? km : null,
+          calories: calories > 0 ? calories : null, source: 'health_connect',
+          external_activity_id: session.key, workout_date: toLocalDate(session.start),
+        };
+      }));
+      const { count, error } = await supabase.from('workout_posts').insert(rows, { count: 'exact' });
+      if (error) throw error;
+      synced += count ?? 0;
+    }
 
-      const toInsert = sessionList
-        // Skip in-progress sessions (no endTime yet): inserting them now would
-        // store a null duration, and dedupe would then block the completed
-        // version. The 48h cursor lookback re-reads them once complete.
-        .filter((s: any) => s.metadata?.id && s.endTime && !existingSet.has(String(s.metadata.id)))
-        .map((session: any) => {
-          const startMs = session.startTime ? new Date(session.startTime).getTime() : NaN;
-          const endMs   = new Date(session.endTime).getTime();
-          const durationMs  = endMs - startMs;
-          const durationMin = Number.isFinite(durationMs) ? Math.round(durationMs / 60000) : null;
-          return {
-            user_id: userId,
-            challenge_id: challengeId,
-            activity_type: mapHCExerciseType(session.exerciseType ?? 0),
-            duration_minutes: durationMin !== null && durationMin > 0 ? durationMin : null,
-            source: 'health_connect',
-            external_activity_id: String(session.metadata.id),
-            // Use local date to avoid UTC midnight off-by-one on users outside UTC
-            workout_date: session.startTime ? toLocalDate(session.startTime) : toLocalDate(new Date()),
-          };
+    if (readable.has('Steps')) {
+      const stepsKey = `health_connect_steps_last_sync:${userId}`;
+      const lastSteps = Date.parse(await AsyncStorage.getItem(stepsKey) ?? '');
+      // Re-read yesterday for delayed device writes. Backfill missed days on return
+      // and the previous week on first use or upgrade from the today-only importer.
+      const yesterday = new Date(nowMs);
+      yesterday.setHours(0, 0, 0, 0);
+      yesterday.setDate(yesterday.getDate() - 1);
+      const upgradeStart = Number.isFinite(previous) ? Math.min(previous, nowMs - 7 * DAY_MS) : nowMs - 7 * DAY_MS;
+      const start = Number.isFinite(lastSteps) && lastSteps <= nowMs
+        ? Math.max(nowMs - 29 * DAY_MS, Math.min(lastSteps, yesterday.getTime()))
+        : Math.max(nowMs - 29 * DAY_MS, upgradeStart);
+      const day = new Date(start);
+      day.setHours(0, 0, 0, 0);
+      while (day.getTime() < nowMs) {
+        const next = new Date(day);
+        next.setDate(next.getDate() + 1);
+        const { COUNT_TOTAL: steps, dataOrigins } = await aggregateRecord({
+          recordType: 'Steps',
+          timeRangeFilter: { operator: 'between', startTime: day.toISOString(),
+            endTime: new Date(Math.min(next.getTime(), nowMs)).toISOString() },
         });
-
-      if (toInsert.length > 0) {
-        const { error: batchErr } = await supabase.from('workout_posts').insert(toInsert);
-        if (batchErr) {
-          console.error('[HealthConnect] batch insert failed:', batchErr.message, batchErr.code);
-          insertFailed = true;
-        } else {
-          synced = toInsert.length;
+        if (!Number.isSafeInteger(steps) || steps < 0) return null;
+        // Native aggregation returns zero with no origins when this device has no records.
+        if (steps > 0 || dataOrigins?.length) {
+          if (await saveDailySteps(userId, toLocalDate(day), steps)) synced++;
         }
+        day.setTime(next.getTime());
       }
+      await AsyncStorage.setItem(stepsKey, endTime);
     }
-
-    // Sync today's steps using local date so the day boundary matches the user's clock.
-    // Wrapped in its own try/catch: the LAST_SYNC_KEY cursor only governs the
-    // ExerciseSession window (steps are always re-read for the whole day), so a
-    // steps failure (e.g. Steps permission denied) must not block the cursor advance.
-    try {
-      const now = new Date();
-      const localDate = toLocalDate(now);
-      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
-      const dayRange = {
-        operator: 'between',
-        startTime: startOfDay.toISOString(),
-        endTime: endOfDay.toISOString(),
-      };
-
-      // Prefer the aggregate API: aggregateRecord({ recordType: 'Steps', ... })
-      // returns { COUNT_TOTAL } deduplicated by source priority, so phone and
-      // watch recording the same steps are not counted twice. Fall back to
-      // summing raw records (may double-count) if aggregation throws.
-      let totalSteps = 0;
-      try {
-        const { aggregateRecord } = HealthConnect;
-        const agg = await aggregateRecord({ recordType: 'Steps', timeRangeFilter: dayRange });
-        totalSteps = Math.round(agg?.COUNT_TOTAL ?? 0);
-      } catch (aggErr) {
-        console.warn('[HealthConnect] steps aggregate failed, falling back to raw sum:', aggErr);
-        const rawSteps = await readRecords('Steps', { timeRangeFilter: dayRange });
-        const stepRecords = Array.isArray(rawSteps) ? rawSteps : (rawSteps?.records ?? []);
-        totalSteps = stepRecords.reduce((sum: number, r: any) => sum + (r.count ?? 0), 0);
-      }
-
-      if (totalSteps > 0) {
-        // Atomic insert — if the row already exists, update steps in place.
-        // This eliminates the SELECT-then-INSERT race condition from concurrent syncs.
-        const { error: insertErr } = await supabase.from('workout_posts').insert({
-          user_id: userId,
-          challenge_id: challengeId,
-          activity_type: 'walk',
-          steps: totalSteps,
-          source: 'health_connect',
-          external_activity_id: `steps_${localDate}`,
-          workout_date: localDate,
-        });
-
-        if (insertErr) {
-          if (insertErr.code === '23505') {
-            // Unique constraint hit — row was already created today. Update the step
-            // count, and the challenge_id if one is active, so a challenge joined
-            // mid-day still gets credit (never clobber an existing link with null).
-            // The unique index is (user_id, external_activity_id) WITHOUT source,
-            // so do not filter by source — the conflicting row may have been
-            // created by Apple Health before a platform switch.
-            await supabase
-              .from('workout_posts')
-              .update({ steps: totalSteps, ...(challengeId ? { challenge_id: challengeId } : {}) })
-              .eq('user_id', userId)
-              .eq('external_activity_id', `steps_${localDate}`);
-          } else {
-            console.warn('[HealthConnect] steps insert failed:', insertErr);
-          }
-        } else {
-          synced++;
-        }
-      }
-    } catch (e) {
-      console.warn('[HealthConnect] steps sync failed:', e);
-    }
-    if (!insertFailed) {
-      await AsyncStorage.setItem(LAST_SYNC_KEY, endTime);
-    }
+    if (readWorkouts) await AsyncStorage.setItem(cursorKey, endTime);
+    return synced;
   } catch (e) {
-    console.warn('[HealthConnect] poll failed:', e);
-    // Do not advance LAST_SYNC_KEY on failure — retry from same window next poll.
-  } finally {
-    _pollInFlight = false;
+    logger.warn('[HealthConnect] poll failed', e instanceof Error ? e.name : undefined);
+    return null;
+  }
+}
+
+async function saveDailySteps(userId: string, localDate: string, steps: number) {
+  const externalId = `steps_${localDate}`;
+  const scope = { user_id: userId, source: 'health_connect', external_activity_id: externalId };
+  const { data: existing, error: lookupError } = await supabase.from('workout_posts')
+    .select('id').match(scope).limit(1).maybeSingle();
+  if (lookupError) throw lookupError;
+
+  // Store a personal original. The database attaches it to challenges covering this date.
+  if (!existing) {
+    if (steps === 0) return false;
+    const { error } = await supabase.from('workout_posts').insert({
+      ...scope, challenge_id: null, activity_type: 'walk', steps, workout_date: localDate,
+    });
+    if (!error) return true;
+    if (error.code !== '23505') throw error;
   }
 
-  return { synced, ranWithPermissions: true };
+  const { error } = await supabase.from('workout_posts')
+    .update({ steps }).match(scope).neq('steps', steps);
+  if (error) throw error;
+  return false;
 }
