@@ -153,7 +153,7 @@ export default function SignupScreen({ navigation }: Props) {
                   <TextInput
                     style={[s.input, errors.fullName && s.inputError]}
                     placeholder="Jane Smith"
-                    placeholderTextColor={C.dimmed}
+                    placeholderTextColor={C.muted}
                     value={fullName}
                     onChangeText={t => { setFullName(t); setErrors(e => ({ ...e, fullName: undefined })); }}
                     autoCapitalize="words"
@@ -169,7 +169,7 @@ export default function SignupScreen({ navigation }: Props) {
                     <TextInput
                       style={[s.input, s.prefixInput, errors.username && s.inputError]}
                       placeholder="jane.smith"
-                      placeholderTextColor={C.dimmed}
+                      placeholderTextColor={C.muted}
                       value={username}
                       onChangeText={t => { setUsername(t.toLowerCase().replace(/\s/g, '')); setErrors(e => ({ ...e, username: undefined })); }}
                       autoCapitalize="none"
@@ -192,7 +192,7 @@ export default function SignupScreen({ navigation }: Props) {
                   <TextInput
                     style={[s.input, errors.email && s.inputError]}
                     placeholder="you@example.com"
-                    placeholderTextColor={C.dimmed}
+                    placeholderTextColor={C.muted}
                     value={email}
                     onChangeText={t => { setEmail(t); setErrors(e => ({ ...e, email: undefined })); }}
                     keyboardType="email-address"
@@ -209,7 +209,7 @@ export default function SignupScreen({ navigation }: Props) {
                     <TextInput
                       style={[s.input, s.passwordInput, errors.password && s.inputError]}
                       placeholder="8+ chars, A-Z, 0-9, !@#..."
-                      placeholderTextColor={C.dimmed}
+                      placeholderTextColor={C.muted}
                       value={password}
                       onChangeText={t => { setPassword(t); setErrors(e => ({ ...e, password: undefined })); }}
                       secureTextEntry={!showPassword}
@@ -235,7 +235,7 @@ export default function SignupScreen({ navigation }: Props) {
                   <TextInput
                     style={[s.input, errors.confirm && s.inputError, confirm.length > 0 && password === confirm && s.inputSuccess]}
                     placeholder="Repeat your password"
-                    placeholderTextColor={C.dimmed}
+                    placeholderTextColor={C.muted}
                     value={confirm}
                     onChangeText={t => { setConfirm(t); setErrors(e => ({ ...e, confirm: undefined })); }}
                     secureTextEntry={!showPassword}
@@ -276,15 +276,15 @@ const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
   scroll: { flexGrow: 1, paddingHorizontal: 24, paddingBottom: 48 },
   backBtn: { paddingTop: 8, paddingBottom: 12, alignSelf: 'flex-start' },
-  backText: { color: C.muted2, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
+  backText: { color: C.muted, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
   progressBar: { height: 3, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 2, marginBottom: 6, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: C.primary, borderRadius: 2 },
-  progressLabel: { fontSize: 11, color: C.dimmed, marginBottom: 24, fontWeight: '600', fontFamily: F.medium, letterSpacing: 0.5 },
+  progressLabel: { fontSize: 11, color: C.muted, marginBottom: 24, fontWeight: '600', fontFamily: F.medium, letterSpacing: 0.5 },
   logo: { fontSize: 24, fontWeight: '900', fontFamily: F.disp, color: C.primary, letterSpacing: 4, marginBottom: 12 },
   title: { fontSize: 26, fontWeight: '800', fontFamily: F.disp, color: C.text, marginBottom: 6, letterSpacing: -0.3 },
-  subtitle: { fontSize: 14, color: C.muted2, marginBottom: 28, lineHeight: 20 },
+  subtitle: { fontSize: 14, color: C.muted, marginBottom: 28, lineHeight: 20 },
   inputGroup: { marginBottom: 18 },
-  label: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted2, letterSpacing: 1.5, marginBottom: 8 },
+  label: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.5, marginBottom: 8 },
   input: { backgroundColor: C.bg, borderWidth: 1, borderColor: C.borderAlt, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, color: C.text, fontSize: 15, flex: 1 },
   inputError: { borderColor: C.error },
   inputSuccess: { borderColor: C.success },
@@ -292,7 +292,7 @@ const s = StyleSheet.create({
   successText: { color: C.success, fontSize: 12, marginTop: 5, marginLeft: 4 },
   prefixRow: { flexDirection: 'row', alignItems: 'center' },
   prefixBox: { backgroundColor: C.bg, borderWidth: 1, borderRightWidth: 0, borderColor: C.borderAlt, borderTopLeftRadius: 12, borderBottomLeftRadius: 12, paddingHorizontal: 14, paddingVertical: 14, justifyContent: 'center' },
-  prefixText: { color: C.muted2, fontSize: 16, fontWeight: '600', fontFamily: F.medium },
+  prefixText: { color: C.muted, fontSize: 16, fontWeight: '600', fontFamily: F.medium },
   prefixInput: { borderTopLeftRadius: 0, borderBottomLeftRadius: 0 },
   passwordRow: { flexDirection: 'row', alignItems: 'center' },
   passwordInput: { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
@@ -305,10 +305,10 @@ const s = StyleSheet.create({
   btnDisabled: { opacity: 0.6 },
   primaryBtnText: { color: '#000', fontSize: 16, fontWeight: '800', fontFamily: F.disp, letterSpacing: 0.2 },
   loginLink: { alignItems: 'center', marginTop: 24 },
-  loginLinkText: { color: C.muted2, fontSize: 14 },
-  legalText: { color: C.muted2, fontSize: 11, textAlign: 'center', marginTop: 16, lineHeight: 17, paddingHorizontal: 16 },
+  loginLinkText: { color: C.muted, fontSize: 14 },
+  legalText: { color: C.muted, fontSize: 11, textAlign: 'center', marginTop: 16, lineHeight: 17, paddingHorizontal: 16 },
   legalLink: { color: C.primary, fontWeight: '600', fontFamily: F.medium },
   divider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 20 },
   dividerLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.07)' },
-  dividerText: { color: C.dimmed, fontSize: 12 },
+  dividerText: { color: C.muted, fontSize: 12 },
 });

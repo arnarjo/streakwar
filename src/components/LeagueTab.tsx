@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity } from 'react-native';
 import type { LeagueMember, LeagueTier } from '../types/database';
 import { LEAGUE_TIER_META } from '../types/database';
-import { getInitials } from '../lib/utils';
+import { getInitials, formatPts } from '../lib/utils';
 import { C, F } from '../theme';
 import { medalOrRank, rankColor } from '../lib/rankUtils';
 
@@ -30,7 +30,7 @@ export function LeagueTab({ leagueMembers, myTier, loading, onRefresh, userId, n
       refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} tintColor={C.primary} />}
       ListHeaderComponent={
         <View style={{ paddingBottom: 8 }}>
-          <Text style={[s.leagueTitle, { color: tierMeta?.color ?? C.bronze }]}>
+          <Text style={s.leagueTitle}>
             {tierMeta?.emoji} {tierMeta?.label} League
           </Text>
           <Text style={s.leagueSubtitle}>
@@ -51,6 +51,8 @@ export function LeagueTab({ leagueMembers, myTier, loading, onRefresh, userId, n
         const isMe = item.user_id === userId;
         const isPromotion = rank <= 5 && myTier !== 'diamond';
         const isRelegation = !isPromotion && myTier !== 'bronze' && rank > leagueMembers.length - 5;
+        // Zone labels only help when the group is big enough to split; the subtitle already states the rule.
+        const showZone = leagueMembers.length > 5;
         const name = item.full_name ?? item.username;
         const avatarInitials = getInitials(name);
         return (
@@ -69,10 +71,10 @@ export function LeagueTab({ leagueMembers, myTier, loading, onRefresh, userId, n
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.memberName} numberOfLines={1}>{name}{isMe ? ' (you)' : ''}</Text>
-              {isPromotion && <Text style={s.promotionLabel}>⬆️ Promotion zone</Text>}
-              {isRelegation && <Text style={s.relegationLabel}>⬇️ Relegation zone</Text>}
+              {showZone && isPromotion && <Text style={s.promotionLabel}>↑ Promotion zone</Text>}
+              {showZone && isRelegation && <Text style={s.relegationLabel}>↓ Relegation zone</Text>}
             </View>
-            <Text style={s.pts}>{item.weekly_points} pts</Text>
+            <Text style={[s.pts, !item.weekly_points && s.ptsZero]}>{formatPts(item.weekly_points)}</Text>
             {!isMe && (
               <TouchableOpacity
                 style={[s.nudgeBtn, nudgedToday.has(item.user_id) && s.nudgeBtnDone]}
@@ -92,7 +94,7 @@ export function LeagueTab({ leagueMembers, myTier, loading, onRefresh, userId, n
 
 const s = StyleSheet.create({
   list:           { paddingHorizontal: 16, paddingBottom: 100 },
-  leagueTitle:    { fontSize: 20, fontWeight: '900', fontFamily: F.disp, letterSpacing: -0.5, marginBottom: 4 },
+  leagueTitle:    { fontSize: 20, fontWeight: '900', fontFamily: F.disp, color: C.text, letterSpacing: -0.5, marginBottom: 4 },
   leagueSubtitle: { fontSize: 12, color: C.muted, marginBottom: 12 },
   empty:          { paddingVertical: 24, alignItems: 'center' },
   browse: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14 },
@@ -112,6 +114,7 @@ const s = StyleSheet.create({
   promotionLabel: { fontSize: 11, color: C.success, fontWeight: '700', fontFamily: F.bold, marginTop: 2 },
   relegationLabel:{ fontSize: 11, color: C.error, fontWeight: '700', fontFamily: F.bold, marginTop: 2 },
   pts:            { fontSize: 15, fontWeight: '900', fontFamily: F.disp, color: C.primary },
+  ptsZero:        { color: C.muted },
   nudgeBtn:       { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.primary + '60', alignItems: 'center', justifyContent: 'center' },
   nudgeBtnDone:   { backgroundColor: C.primary + '20', borderColor: C.primary },
   nudgeBtnText:   { fontSize: 14, lineHeight: 16 },

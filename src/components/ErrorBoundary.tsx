@@ -38,7 +38,7 @@ const s = StyleSheet.create({
   emoji:      { fontSize: 48, marginBottom: 16 },
   title:      { fontSize: 20, fontWeight: '800', color: C.text, marginBottom: 8 },
   errorMsg:   { fontSize: 13, color: C.primary, textAlign: 'center', marginBottom: 8, fontWeight: '700' },
-  errorStack: { fontSize: 10, color: C.muted2, textAlign: 'left', marginBottom: 16, fontFamily: 'monospace' },
+  errorStack: { fontSize: 10, color: C.muted, textAlign: 'left', marginBottom: 16, fontFamily: 'monospace' },
   btn:        { backgroundColor: C.primary, borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12 },
   btnText:    { color: '#000', fontWeight: '800', fontSize: 15 },
 });

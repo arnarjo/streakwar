@@ -93,7 +93,7 @@ export function HomeWelcome({ streak, goalReason, firstName, frozen, today, yest
         <View style={s.progress}>
           <View style={s.progressTop}>
             <View style={s.count}>
-              <Text style={s.streakNumber}>{current}</Text>
+              <Text style={[s.streakNumber, !current && s.streakNumberZero]}>{current}</Text>
               <View>
                 <Text style={s.streakLabel}>{current === 1 ? 'day' : 'days'} on a streak</Text>
                 <Text style={s.detail}>Best · {days(streak.longest_streak)}</Text>
@@ -109,7 +109,7 @@ export function HomeWelcome({ streak, goalReason, firstName, frozen, today, yest
             <View style={[s.fill, { width: `${progress * 100}%` }]} />
           </View>
           <Text style={s.detail}>
-            {reachedToday ? `${current}-day milestone reached today!` : next ? `${days(next - current)} to your ${next}-day milestone` : '365-day milestone reached'}
+            {reachedToday ? `${current}-day milestone reached today!` : !current ? 'Be active today to start a new streak' : next ? `${days(next - current)} to your ${next}-day milestone` : '365-day milestone reached'}
           </Text>
         </View>
       )}
@@ -124,7 +124,7 @@ const s = StyleSheet.create({
     backgroundColor: C.card, borderWidth: StyleSheet.hairlineWidth, borderColor: C.borderAlt,
   },
   teamHero: { minHeight: 196, paddingTop: 46 },
-  title: { color: C.goalAccent, fontFamily: F.disp, fontSize: 32, letterSpacing: -0.9 },
+  title: { color: C.text, fontFamily: F.disp, fontSize: 32, letterSpacing: -0.9 },
   teamTitle: { color: C.warmText },
   celebration: { color: C.celebration },
   intro: { color: C.warmText, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
@@ -139,6 +139,7 @@ const s = StyleSheet.create({
   progressTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   count: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 11 },
   streakNumber: { color: C.primary, fontFamily: F.disp, fontSize: 41, letterSpacing: -1.4, fontVariant: ['tabular-nums'] },
+  streakNumberZero: { color: C.muted },
   streakLabel: { color: C.warmText, fontFamily: F.bold, fontSize: 14 },
   detail: { color: C.warmMuted, fontFamily: F.medium, fontSize: 12 },
   share: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },

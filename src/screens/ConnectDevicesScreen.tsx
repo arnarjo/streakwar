@@ -276,7 +276,7 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: C.border,
   },
-  backText: { color: C.muted2, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
+  backText: { color: C.muted, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
   title: { fontSize: 17, fontWeight: '800', fontFamily: F.disp, color: C.text },
   scroll: { padding: 20, paddingBottom: 60, gap: 0 },
 
@@ -292,7 +292,7 @@ const s = StyleSheet.create({
   },
   explainerEmoji: { fontSize: 32 },
   explainerTitle: { fontSize: 17, fontWeight: '800', fontFamily: F.disp, color: C.text },
-  explainerText: { fontSize: 13, color: C.muted2, textAlign: 'center', lineHeight: 19 },
+  explainerText: { fontSize: 13, color: C.muted, textAlign: 'center', lineHeight: 19 },
 
   statusRow: {
     flexDirection: 'row',
@@ -326,13 +326,13 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     fontFamily: F.bold,
-    color: C.muted2,
+    color: C.muted,
     letterSpacing: 1.5,
     marginBottom: 10,
     marginTop: 4,
   },
   footnote: { marginTop: 20 },
-  footnoteText: { fontSize: 11, color: C.muted2, lineHeight: 17, textAlign: 'center' },
+  footnoteText: { fontSize: 11, color: C.muted, lineHeight: 17, textAlign: 'center' },
 });
 
 const r = StyleSheet.create({
@@ -357,7 +357,7 @@ const r = StyleSheet.create({
     paddingVertical: 2,
   },
   connectedText: { fontSize: 11, color: C.success, fontWeight: '700', fontFamily: F.bold },
-  desc: { fontSize: 12, color: C.muted2, lineHeight: 17 },
+  desc: { fontSize: 12, color: C.muted, lineHeight: 17 },
   lastSync: { fontSize: 11, color: C.success, marginTop: 3, fontWeight: '600', fontFamily: F.medium },
   btn: {
     borderRadius: 10,

@@ -108,7 +108,7 @@ it('opens the joined challenge after a valid invite code', async () => {
   mockJoinByCode.mockResolvedValue({ error: null, challenge: { id: 'challenge-1' } });
 
   renderScreen(<ChallengesScreen />);
-  fireEvent.press(screen.getByText('Code'));
+  fireEvent.press(screen.getByText('Join with code'));
   fireEvent.changeText(screen.getByPlaceholderText('AB12CD34'), 'test1234');
   fireEvent.press(screen.getByText('Join challenge'));
 
@@ -131,7 +131,7 @@ it('retains the invite code and lets the user retry after a lost connection', as
     mockJoinByCode.mockRejectedValueOnce(new Error('Network request failed'))
       .mockResolvedValueOnce({ error: null, challenge: { id: 'challenge-1' } });
     renderScreen(<ChallengesScreen />);
-    fireEvent.press(screen.getByText('Code'));
+    fireEvent.press(screen.getByText('Join with code'));
     fireEvent.changeText(screen.getByPlaceholderText('AB12CD34'), 'test1234');
     fireEvent.press(screen.getByText('Join challenge'));
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not join challenge', expect.stringMatching(/connection/)));

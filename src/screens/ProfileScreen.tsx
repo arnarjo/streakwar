@@ -11,7 +11,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList, MainTabParamList } from '../navigation/RootNavigator';
 import { supabase } from '../lib/supabase';
-import { getInitials, WORKOUT_SESSION_FILTER } from '../lib/utils';
+import { getInitials, formatPts, WORKOUT_SESSION_FILTER } from '../lib/utils';
 import { useAuth } from '../hooks/useAuth';
 import { useStreaks } from '../hooks/useStreaks';
 import { useFitnessChallenges } from '../hooks/useFitnessChallenges';
@@ -242,8 +242,8 @@ export default function ProfileScreen() {
           <Text style={s.fullName}>{profile?.full_name ?? profile?.username}</Text>
           <Text style={s.username}>@{profile?.username}</Text>
           <View style={s.tagRow}>
-            <View style={[s.tierBadge, { backgroundColor: tierMeta.color + '18', borderColor: tierMeta.color + '45' }]}>
-              <Text style={[s.tierBadgeText, { color: tierMeta.color }]}>{tierMeta.label} League</Text>
+            <View style={s.tierBadge}>
+              <Text style={s.tierBadgeText}>{tierMeta.label} League</Text>
             </View>
             {isPro && (
               <View style={s.proBadge}>
@@ -266,13 +266,12 @@ export default function ProfileScreen() {
 
         <View style={s.statsGrid}>
           {[
-            { label: 'Total points', value: (profile?.total_points ?? 0).toLocaleString(), color: C.primary },
-            { label: 'Workouts logged', value: totalWorkouts, color: C.text },
-            { label: 'Challenges joined', value: myChallenges.length, color: C.text },
-            { label: 'Streak days', value: streak?.current_streak ?? 0, color: C.text },
-          ].map(({ label, value, color }) => (
+            { label: 'Total points', value: (profile?.total_points ?? 0).toLocaleString('en-US') },
+            { label: 'Workouts logged', value: totalWorkouts },
+            { label: 'Challenges joined', value: myChallenges.length },
+          ].map(({ label, value }) => (
             <View key={label} style={s.statCard}>
-              <Text style={[s.statValue, { color }]}>{value}</Text>
+              <Text style={s.statValue}>{value}</Text>
               <Text style={s.statLabel}>{label}</Text>
             </View>
           ))}
@@ -293,7 +292,7 @@ export default function ProfileScreen() {
             <View style={s.streakCard}>
               <View style={s.streakRow}>
                 <View style={s.streakItem}>
-                  <Text style={s.streakNum}>{streak.current_streak}</Text>
+                  <Text style={[s.streakNum, !streak.current_streak && s.streakNumZero]}>{streak.current_streak}</Text>
                   <Text style={s.streakLabel}>🔥 Current streak</Text>
                 </View>
                 <View style={s.streakDivider} />
@@ -313,12 +312,12 @@ export default function ProfileScreen() {
                   })}
                 >
                   <Text style={s.freezeBtnText}>{freezeOffer.kind === 'recover'
-                    ? '🛡️ Restore your streak' : `🛡️ Protect today (${freezeOffer.credits} left)`}</Text>
+                    ? 'Restore your streak' : `Protect today (${freezeOffer.credits} left)`}</Text>
                 </TouchableOpacity>
               ) : isPro ? (
                 <View style={[s.freezeBtn, s.freezeBtnUsed]}>
-                  <Text style={s.freezeBtnText}>{frozenToday ? '🛡️ Protected today'
-                    : `🛡️ ${availableFreezes} ${availableFreezes === 1 ? 'freeze' : 'freezes'} available`}</Text>
+                  <Text style={s.freezeBtnText}>{frozenToday ? 'Protected today'
+                    : `${availableFreezes} ${availableFreezes === 1 ? 'freeze' : 'freezes'} available`}</Text>
                 </View>
               ) : (
                 <TouchableOpacity style={s.freezeBtn} onPress={() => setUpgradeVisible(true)}>
@@ -374,11 +373,11 @@ export default function ProfileScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={s.challengeName} numberOfLines={1}>{c.name}</Text>
                   <Text style={s.challengeMeta}>
-                    {c.status === 'active' ? '🟢 Active' : c.status === 'upcoming' ? '🔵 Upcoming' : '⚫ Completed'}
-                    {c.my_rank != null ? `  ·  #${c.my_rank}` : ''}
+                    {c.status === 'active' ? 'Active' : c.status === 'upcoming' ? 'Upcoming' : 'Completed'}
+                    {c.my_rank != null ? ` · #${c.my_rank}` : ''}
                   </Text>
                 </View>
-                <Text style={s.challengeScore}>{c.my_score ?? 0} pts</Text>
+                <Text style={[s.challengeScore, !c.my_score && s.challengeScoreZero]}>{formatPts(c.my_score)}</Text>
               </TouchableOpacity>
             ))}
             <View style={{ marginBottom: 24 }} />
@@ -472,8 +471,8 @@ const s = StyleSheet.create({
   fullName: { fontSize: 26, fontWeight: '700', fontFamily: F.bold, color: C.text, letterSpacing: -0.3 },
   username: { fontSize: 14, fontWeight: '500', fontFamily: F.medium, color: C.muted },
   tagRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  tierBadge: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 4 },
-  tierBadgeText: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, letterSpacing: 0.5 },
+  tierBadge: { borderWidth: 1, borderColor: C.borderAlt, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 4 },
+  tierBadgeText: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.text2, letterSpacing: 0.5 },
   proBadge: { backgroundColor: C.primary + '20', borderWidth: 1, borderColor: C.primary + '40', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 4 },
   proBadgeText: { fontSize: 11, fontWeight: '800', fontFamily: F.disp, color: C.primary, letterSpacing: 1 },
   upgradeBtn: { minHeight: 44, flexShrink: 1, justifyContent: 'center', paddingHorizontal: 8 },
@@ -483,7 +482,7 @@ const s = StyleSheet.create({
   editLink: { color: C.primary, fontSize: 13, fontWeight: '700', fontFamily: F.bold },
 
   statsGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 4, marginBottom: 22, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border },
-  statCard: { flexBasis: '50%', paddingVertical: 9, paddingHorizontal: 4 },
+  statCard: { flexBasis: '33.33%', paddingVertical: 9, paddingHorizontal: 4 },
   statValue: { fontSize: 24, fontWeight: '900', fontFamily: F.disp, color: C.text, letterSpacing: -0.5 },
   statLabel: { fontSize: 11, color: C.muted, fontWeight: '600', fontFamily: F.medium, marginTop: 2 },
 
@@ -491,11 +490,12 @@ const s = StyleSheet.create({
   streakRow: { flexDirection: 'row' },
   streakItem: { flex: 1, alignItems: 'center', gap: 4 },
   streakNum: { fontSize: 32, fontWeight: '900', fontFamily: F.disp, color: C.primary },
+  streakNumZero: { color: C.muted },
   streakLabel: { fontSize: 12, color: C.muted, fontWeight: '600', fontFamily: F.medium },
   streakDivider: { width: 1, backgroundColor: C.border, marginHorizontal: 16 },
-  freezeBtn: { backgroundColor: a(C.success, 0.08), borderWidth: 1, borderColor: a(C.success, 0.25), borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
+  freezeBtn: { backgroundColor: a(C.primary, 0.07), borderWidth: StyleSheet.hairlineWidth, borderColor: a(C.primary, 0.28), borderRadius: 12, minHeight: 44, justifyContent: 'center', paddingVertical: 10, alignItems: 'center' },
   freezeBtnUsed: { backgroundColor: 'transparent', borderColor: C.border },
-  freezeBtnText: { fontSize: 13, fontWeight: '700', fontFamily: F.bold, color: C.success },
+  freezeBtnText: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.primarySoft },
 
   syncCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.success + '10', borderWidth: 1, borderColor: C.success + '30', borderRadius: 12, padding: 14, marginBottom: 8, gap: 10 },
   syncLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
@@ -514,9 +514,10 @@ const s = StyleSheet.create({
   challengeName: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text, marginBottom: 2 },
   challengeMeta: { fontSize: 12, color: C.muted },
   challengeScore: { fontSize: 16, fontWeight: '800', fontFamily: F.disp, color: C.primary },
+  challengeScoreZero: { color: C.muted },
 
-  achievementsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 24 },
-  achievementCard: { width: '47%', backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 14, alignItems: 'center', gap: 4 },
+  achievementsGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, marginBottom: 24 },
+  achievementCard: { width: '48.5%', backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 14, padding: 14, alignItems: 'center', gap: 4 },
   achievementIcon: { fontSize: 28 },
   achievementTitle: { fontSize: 13, fontWeight: '800', fontFamily: F.disp, color: C.text, textAlign: 'center' },
   achievementDesc: { fontSize: 11, color: C.muted, textAlign: 'center', lineHeight: 15 },

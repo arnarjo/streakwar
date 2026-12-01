@@ -45,8 +45,8 @@ const BADGE_STYLE: Record<string, { border: string; badge: string; label: string
   daily:   { border: '#10B981', badge: '#10B98120', label: 'Daily' },
   weekly:  { border: C.primary, badge: a(C.primary, 0.125), label: 'Weekly' },
   monthly: { border: C.gold,    badge: a(C.gold, 0.125), label: 'Monthly' },
-  none:    { border: C.muted2,  badge: 'rgba(255,255,255,0.04)', label: 'Special' },
-  community: { border: C.muted2, badge: 'rgba(255,255,255,0.04)', label: 'Community' },
+  none:    { border: C.muted,  badge: 'rgba(255,255,255,0.04)', label: 'Special' },
+  community: { border: C.muted, badge: 'rgba(255,255,255,0.04)', label: 'Community' },
 };
 
 const DAY_MS = 86_400_000;
@@ -224,15 +224,15 @@ const s = StyleSheet.create({
   badgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
   cardContent: { flex: 1 },
   cardName: { fontSize: 15, fontWeight: '800', color: C.text, marginBottom: 4 },
-  cardMeta: { fontSize: 12, color: C.muted2 },
+  cardMeta: { fontSize: 12, color: C.muted },
 
   joinBtn: { backgroundColor: C.primary, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 9, borderRadius: 10 },
   joinBtnDisabled: { backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: C.border },
   joinBtnText: { fontSize: 13, fontFamily: F.bold, color: C.onPrimary },
-  joinBtnTextDisabled: { color: C.muted2 },
+  joinBtnTextDisabled: { color: C.muted },
 
   empty: { paddingTop: 60, alignItems: 'center', gap: 8, paddingHorizontal: 32 },
   emptyEmoji: { fontSize: 36 },
   emptyTitle: { fontSize: 16, fontWeight: '800', color: C.text },
-  emptySub: { fontSize: 13, color: C.muted2, textAlign: 'center' },
+  emptySub: { fontSize: 13, color: C.muted, textAlign: 'center' },
 });

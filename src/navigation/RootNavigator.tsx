@@ -116,7 +116,7 @@ function MainTabs() {
         tabBarLabelStyle:  { marginBottom: 2, fontSize: 11, fontFamily: F.medium },
         tabBarItemStyle:   { paddingVertical: 4 },
         tabBarActiveTintColor:   C.primary,
-        tabBarInactiveTintColor: C.muted2,
+        tabBarInactiveTintColor: C.muted,
       })}
     >
       <Tab.Screen name="Home"        component={HomeScreen}        options={{ tabBarAccessibilityLabel: 'Home tab' }} />

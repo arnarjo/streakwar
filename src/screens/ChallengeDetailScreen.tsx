@@ -493,12 +493,12 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.05)',
   },
   tabActive: { backgroundColor: C.primary + '20', borderWidth: 1, borderColor: C.primary + '40' },
-  tabText: { fontSize: 12, color: C.muted2, fontWeight: '600', fontFamily: F.medium },
+  tabText: { fontSize: 12, color: C.muted, fontWeight: '600', fontFamily: F.medium },
   tabTextActive: { color: C.primary },
 
   list: { paddingHorizontal: 16, paddingBottom: 100 },
   empty: { alignItems: 'center', paddingTop: 48 },
-  emptyText: { color: C.muted2, fontSize: 14 },
+  emptyText: { color: C.muted, fontSize: 14 },
 
   myRankCard: {
     backgroundColor: C.primary + '12',
@@ -530,7 +530,7 @@ const s = StyleSheet.create({
     gap: 4,
   },
   podiumSlot: { flex: 1, alignItems: 'center', gap: 4 },
-  podiumScore: { fontSize: 11, color: C.muted2, fontWeight: '600', fontFamily: F.medium },
+  podiumScore: { fontSize: 11, color: C.muted, fontWeight: '600', fontFamily: F.medium },
   podiumAvatar: {
     width: 44,
     height: 44,
@@ -555,12 +555,12 @@ const s = StyleSheet.create({
     borderBottomRightRadius: 0,
   },
   podiumRankNum: { fontSize: 16, fontWeight: '900', fontFamily: F.disp, paddingVertical: 4 },
-  podiumName: { fontSize: 11, color: C.muted2, fontWeight: '600', fontFamily: F.medium, textAlign: 'center' },
-  restLabel: { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.muted2, letterSpacing: 0.5, marginBottom: 8, marginTop: 4 },
+  podiumName: { fontSize: 11, color: C.muted, fontWeight: '600', fontFamily: F.medium, textAlign: 'center' },
+  restLabel: { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 0.5, marginBottom: 8, marginTop: 4 },
 
   pageNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   pageAction: { color: C.primary, paddingVertical: 14, paddingHorizontal: 6, fontFamily: F.bold },
-  pageRange: { color: C.muted2, fontFamily: F.medium },
+  pageRange: { color: C.muted, fontFamily: F.medium },
   disabled: { opacity: 0.4 },
   rankRow: {
     flexDirection: 'row',
@@ -574,7 +574,7 @@ const s = StyleSheet.create({
     borderColor: C.border,
   },
   rankRowMe: { borderColor: C.primary + '40', backgroundColor: C.primary + '08' },
-  rankNum: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.muted2, minWidth: 40 },
+  rankNum: { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.muted, minWidth: 40 },
   rankAvatar: {
     width: 36,
     height: 36,
@@ -585,7 +585,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.border,
   },
-  rankAvatarText: { fontSize: 13, fontWeight: '700', fontFamily: F.bold, color: C.muted2 },
+  rankAvatarText: { fontSize: 13, fontWeight: '700', fontFamily: F.bold, color: C.muted },
   rankName: { flex: 1, fontSize: 14, fontWeight: '600', fontFamily: F.medium, color: C.text },
   rankScore: { fontSize: 14, fontWeight: '800', fontFamily: F.disp, color: C.text },
 
@@ -597,7 +597,7 @@ const s = StyleSheet.create({
     padding: 14,
     gap: 4,
   },
-  infoLabel: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted2, letterSpacing: 1.5 },
+  infoLabel: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.5 },
   infoValue: { fontSize: 14, color: C.text, lineHeight: 20 },
   shareCardBtn: {
     backgroundColor: C.primary,

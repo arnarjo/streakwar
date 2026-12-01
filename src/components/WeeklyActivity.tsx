@@ -59,7 +59,7 @@ const s = StyleSheet.create({
   secondary: { color: C.muted, fontFamily: F.ui, fontSize: 13 },
   arrow: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   arrowText: { color: C.primary, fontSize: 29, fontFamily: F.medium },
-  disabled: { color: C.dimmed, opacity: 0.5 },
+  disabled: { color: C.muted, opacity: 0.5 },
   summary: { color: C.text, fontFamily: F.bold, fontSize: 18, marginTop: 2 },
   week: { flexDirection: 'row', gap: 3 },
   list: { gap: 6 },

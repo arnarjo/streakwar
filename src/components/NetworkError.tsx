@@ -22,7 +22,7 @@ const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', padding: 32 },
   emoji: { fontSize: 48, marginBottom: 16 },
   title: { fontSize: 20, fontWeight: '800', color: C.text, marginBottom: 8 },
-  msg: { fontSize: 14, color: C.dimmed, textAlign: 'center', marginBottom: 24 },
+  msg: { fontSize: 14, color: C.muted, textAlign: 'center', marginBottom: 24 },
   btn: { backgroundColor: C.primary, borderRadius: 12, paddingHorizontal: 24, paddingVertical: 12 },
   signOut: { color: C.text, marginTop: 16, padding: 12 },
   btnText: { color: '#000', fontWeight: '800', fontSize: 15 },

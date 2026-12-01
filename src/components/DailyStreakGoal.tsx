@@ -55,7 +55,7 @@ export function DailyStreakGoal({ activity, secured, error, onRetry, children }:
 
 const s = StyleSheet.create({
   section: { paddingHorizontal: 2, paddingVertical: 14, gap: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
-  heading: { color: C.primarySoft, fontFamily: F.disp, fontSize: 21, letterSpacing: -0.4 },
+  heading: { color: C.text, fontFamily: F.disp, fontSize: 21, letterSpacing: -0.4 },
   rule: { color: C.warmMuted, fontFamily: F.ui, fontSize: 14 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 5, marginTop: 4 },
   label: { color: C.warmText, fontFamily: F.bold, fontSize: 14, flexShrink: 1 },

@@ -29,6 +29,7 @@ const distanceFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 })
 
 export default function WorkoutPostCard({ post, compact, currentUserId, onReact, onFetchComments, onAddComment, onEdit, onDelete, onBlock }: Props) {
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [reactPicker, setReactPicker] = useState(false);
   const [comments, setComments] = useState<WorkoutComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -163,7 +164,7 @@ export default function WorkoutPostCard({ post, compact, currentUserId, onReact,
 
   type Metric = { icon: string; value: string; unit: string };
   const metrics: Metric[] = [];
-  if (post.duration_minutes) metrics.push({ icon: '⏱', value: String(post.duration_minutes), unit: 'min' });
+  if (post.duration_minutes) metrics.push({ icon: '⏱️', value: String(post.duration_minutes), unit: 'min' });
   if (post.steps) metrics.push({ icon: '👟', value: post.steps.toLocaleString(), unit: 'steps' });
   if (post.distance_km && post.distance_km > 0 && Number.isFinite(post.distance_km)) {
     metrics.push({ icon: '📍', value: post.distance_km < 0.005 ? '<0.01' : distanceFormat.format(post.distance_km), unit: 'km' });
@@ -229,11 +230,13 @@ export default function WorkoutPostCard({ post, compact, currentUserId, onReact,
           {REACTIONS.map(emoji => {
             const count = post.reaction_counts?.[emoji] ?? 0;
             const active = post.my_reaction === emoji;
+            // Feed: hide unused reactions until the picker is opened, to cut repeated emoji rows.
+            if (compact && !reactPicker && !count && !active) return null;
             return (
               <Animated.View key={emoji} style={{ transform: [{ scale: getReactionScale(emoji) }] }}>
                 <TouchableOpacity
                   style={[s.reactBtn, compact && s.feedReaction, active && s.reactBtnActive]}
-                  onPress={() => { animateReaction(emoji); onReact(post.id, emoji); }}
+                  onPress={() => { animateReaction(emoji); onReact(post.id, emoji); setReactPicker(false); }}
                   activeOpacity={0.7}
                   accessibilityLabel={`React with ${emoji}`}
                   accessibilityRole="button"
@@ -244,6 +247,16 @@ export default function WorkoutPostCard({ post, compact, currentUserId, onReact,
               </Animated.View>
             );
           })}
+          {compact && !reactPicker && (
+            <TouchableOpacity
+              style={[s.reactBtn, s.feedReaction]}
+              onPress={() => setReactPicker(true)}
+              accessibilityLabel="Add a reaction"
+              accessibilityRole="button"
+            >
+              <Text style={s.reactAdd}>{post.my_reaction ? '+' : '🔥 React'}</Text>
+            </TouchableOpacity>
+          )}
         </View>
         <TouchableOpacity
           style={s.commentBtn}
@@ -406,6 +419,7 @@ const s = StyleSheet.create({
   feedReaction: { backgroundColor: 'transparent', borderColor: 'transparent' },
   reactBtnActive: { backgroundColor: C.primary + '15', borderColor: C.primary + '40' },
   reactEmoji: { fontSize: 16 },
+  reactAdd: { fontSize: 13, fontFamily: F.medium, color: C.muted },
   reactCount: { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.muted },
   commentBtn: { padding: 6, minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
   commentBtnText: { fontSize: 13, color: C.muted, fontWeight: '600', fontFamily: F.medium },

@@ -5,6 +5,12 @@ export function formatChallengeInvite(name: string, code: string): string {
 // Daily step summaries are activity totals, separate from individual workout sessions.
 export const WORKOUT_SESSION_FILTER = 'external_activity_id.is.null,external_activity_id.not.like.steps\\_%';
 
+/** "1 pt", "12 pts" — en-US grouping to match the rest of the UI. */
+export function formatPts(n: number | null | undefined): string {
+  const v = n ?? 0;
+  return `${v.toLocaleString('en-US')} ${v === 1 ? 'pt' : 'pts'}`;
+}
+
 export function getInitials(name?: string | null): string {
   if (!name?.trim()) return '?';
   return name.trim().split(/\s+/).map(w => w[0] ?? '').filter(Boolean).join('').slice(0, 2).toUpperCase();

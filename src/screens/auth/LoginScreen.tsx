@@ -135,7 +135,7 @@ export default function LoginScreen({ navigation }: Props) {
               <TextInput
                 style={[s.input, errors.email && s.inputError]}
                 placeholder="you@example.com"
-                placeholderTextColor={C.dimmed}
+                placeholderTextColor={C.muted}
                 value={email}
                 onChangeText={t => { setEmail(t); setErrors(e => ({ ...e, email: undefined })); }}
                 keyboardType="email-address"
@@ -152,7 +152,7 @@ export default function LoginScreen({ navigation }: Props) {
                 <TextInput
                   style={[s.input, s.passwordInput, errors.password && s.inputError]}
                   placeholder="••••••••"
-                  placeholderTextColor={C.dimmed}
+                  placeholderTextColor={C.muted}
                   value={password}
                   onChangeText={t => { setPassword(t); setErrors(e => ({ ...e, password: undefined })); }}
                   secureTextEntry={!showPassword}
@@ -213,14 +213,14 @@ const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
   scroll: { flexGrow: 1, paddingHorizontal: 24, paddingBottom: 40 },
   backBtn: { paddingTop: 8, paddingBottom: 16, alignSelf: 'flex-start' },
-  backText: { color: C.muted2, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
+  backText: { color: C.muted, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
   logoArea: { alignItems: 'center', marginBottom: 32, marginTop: 8 },
   logo: { fontSize: 28, fontWeight: '900', fontFamily: F.disp, color: C.primary, letterSpacing: 5 },
   logoLine: { width: 40, height: 3, borderRadius: 2, marginTop: 6 },
   title: { fontSize: 28, fontWeight: '800', fontFamily: F.disp, color: C.text, marginBottom: 6, letterSpacing: -0.3 },
-  subtitle: { fontSize: 15, color: C.muted2, marginBottom: 28 },
+  subtitle: { fontSize: 15, color: C.muted, marginBottom: 28 },
   inputGroup: { marginBottom: 16 },
-  label: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted2, letterSpacing: 1.5, marginBottom: 8 },
+  label: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.5, marginBottom: 8 },
   input: {
     backgroundColor: C.bg, borderWidth: 1, borderColor: C.borderAlt, borderRadius: 12,
     paddingHorizontal: 16, paddingVertical: 14, color: C.text, fontSize: 15, flex: 1,
@@ -241,7 +241,7 @@ const s = StyleSheet.create({
   loginBtnText: { color: '#000', fontSize: 16, fontWeight: '800', fontFamily: F.disp, letterSpacing: 0.2 },
   divider: { flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 24 },
   dividerLine: { flex: 1, height: 1, backgroundColor: 'rgba(255,255,255,0.07)' },
-  dividerText: { color: C.dimmed, fontSize: 13 },
+  dividerText: { color: C.muted, fontSize: 13 },
   signupBtn: { borderWidth: 1, borderColor: C.borderAlt, borderRadius: 14, paddingVertical: 15, alignItems: 'center' },
   signupBtnText: { color: C.text, fontSize: 15, fontWeight: '700', fontFamily: F.bold },
 });

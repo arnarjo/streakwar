@@ -116,7 +116,7 @@ export default function LeaderboardScreen() {
         </View>
         <View style={s.headerRight}>
           <TouchableOpacity style={s.shareBtn} onPress={handleShare} activeOpacity={0.7} accessibilityLabel="Share your ranking" accessibilityRole="button">
-            <Text style={s.shareBtnText}>Share 📤</Text>
+            <Text style={s.shareBtnText}>Share</Text>
           </TouchableOpacity>
           <View style={s.myPtsBadge}>
             <Text style={s.myPtsNum}>{(profile?.total_points ?? 0).toLocaleString()}</Text>
@@ -131,10 +131,10 @@ export default function LeaderboardScreen() {
 
       <View style={s.tabs}>
         {([
-          { key: 'league' as Tab, label: `${tierMeta?.emoji ?? '🥉'} League` },
-          { key: 'world' as Tab, label: '🌍 All-time' },
-          { key: 'local' as Tab, label: '📍 Local' },
-          { key: 'friends' as Tab, label: '👥 Friends' },
+          { key: 'league' as Tab, label: 'League' },
+          { key: 'world' as Tab, label: 'All-time' },
+          { key: 'local' as Tab, label: 'Local' },
+          { key: 'friends' as Tab, label: 'Friends' },
         ]).map(({ key, label }) => (
           <TouchableOpacity key={key} style={[s.tab, tab === key && s.tabActive]} onPress={() => setTab(key)} accessibilityLabel={`Select ${label} tab`} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}>
             <Text style={[s.tabText, tab === key && s.tabTextActive]}>{label}</Text>
@@ -248,11 +248,11 @@ const s = StyleSheet.create({
   myPtsLabel:      { fontSize: 11, color: C.primary, fontWeight: '600', fontFamily: F.medium, marginTop: 1 },
   scoringLink: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44, marginHorizontal: 20 },
   scoringLabel: { color: C.primary, fontSize: 13, fontFamily: F.medium },
-  tabs:            { flexDirection: 'row', marginHorizontal: 16, marginBottom: 10, backgroundColor: C.card, borderRadius: 12, padding: 4, borderWidth: 1, borderColor: C.border },
+  tabs:            { flexDirection: 'row', marginHorizontal: 16, marginBottom: 10, backgroundColor: C.card, borderRadius: 13, padding: 3, gap: 3 },
   tab:             { flex: 1, minHeight: 44, justifyContent: 'center', paddingVertical: 8, alignItems: 'center', borderRadius: 10 },
-  tabActive:       { backgroundColor: C.primary },
-  tabText:         { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.muted },
-  tabTextActive:   { color: '#000' },
+  tabActive:       { backgroundColor: C.surface },
+  tabText:         { fontSize: 13, fontFamily: F.medium, color: C.muted },
+  tabTextActive:   { color: C.text, fontFamily: F.bold },
   localHeader: { marginHorizontal: 16, marginBottom: 8, flexDirection: 'row', flexWrap: 'wrap',
     alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   localTitle: { color: C.text, fontFamily: F.bold, fontSize: 16, flexShrink: 1 },

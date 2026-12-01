@@ -448,8 +448,8 @@ const s = StyleSheet.create({
   headerCopy: { flex: 1, gap: 3 },
   teamGoal: { marginTop: 12 },
   date: { color: C.warmMuted, fontSize: 12, fontFamily: F.medium },
-  greeting: { color: C.primary, fontSize: 26, fontFamily: F.disp, letterSpacing: -0.65 },
-  givenName: { color: C.primarySoft },
+  greeting: { color: C.text, fontSize: 26, fontFamily: F.disp, letterSpacing: -0.65 },
+  givenName: { color: C.text },
   headerAvatar: {
     width: 44, height: 44, borderRadius: 22, backgroundColor: C.primary + '1F', borderWidth: StyleSheet.hairlineWidth,
     borderColor: C.primary + '50', alignItems: 'center', justifyContent: 'center',

@@ -334,14 +334,14 @@ export default function LogWorkoutScreen() {
               <View style={s.statCard}>
                 <Text style={s.statCardLabel}>Duration (min)</Text>
                 <TextInput style={s.statCardField} accessibilityLabel="Duration in minutes"
-                  placeholder="0" placeholderTextColor={C.dimmed} value={duration} onChangeText={setDuration}
+                  placeholder="0" placeholderTextColor={C.muted} value={duration} onChangeText={setDuration}
                   keyboardType="decimal-pad" />
                 {minutesRemaining > 0 && <Text style={s.streakRemaining}>{minutesRemaining} min to go</Text>}
               </View>
               <View style={s.statCard}>
                 <Text style={s.statCardLabel}>Steps</Text>
                 <TextInput style={s.statCardField} accessibilityLabel="Steps"
-                  placeholder="0" placeholderTextColor={C.dimmed} value={steps} onChangeText={setSteps}
+                  placeholder="0" placeholderTextColor={C.muted} value={steps} onChangeText={setSteps}
                   keyboardType="number-pad" />
                 {stepsRemaining > 0 && <Text style={s.streakRemaining}>
                   {stepsRemaining.toLocaleString('en-US')} {stepsRemaining === 1 ? 'step' : 'steps'} to go
@@ -434,7 +434,7 @@ export default function LogWorkoutScreen() {
                   <TextInput
                     style={s.statCardField}
                     placeholder="5.0"
-                    placeholderTextColor={C.dimmed}
+                    placeholderTextColor={C.muted}
                     value={distance}
                     onChangeText={setDistance}
                     keyboardType="decimal-pad"
@@ -448,7 +448,7 @@ export default function LogWorkoutScreen() {
                   <TextInput
                     style={s.statCardField}
                     placeholder="300"
-                    placeholderTextColor={C.dimmed}
+                    placeholderTextColor={C.muted}
                     value={calories}
                     onChangeText={setCalories}
                     keyboardType="number-pad"
@@ -534,7 +534,7 @@ export default function LogWorkoutScreen() {
               <TextInput
                 style={s.captionInput}
                 placeholder="Describe your workout..."
-                placeholderTextColor={C.dimmed}
+                placeholderTextColor={C.muted}
                 value={caption}
                 onChangeText={setCaption}
                 multiline

@@ -252,7 +252,7 @@ export default function CreateChallengeScreen() {
                 <TextInput
                   style={s.input}
                   placeholder="e.g. January Fitness Month"
-                  placeholderTextColor={C.dimmed}
+                  placeholderTextColor={C.muted}
                   value={name}
                   onChangeText={setName}
                   maxLength={60}
@@ -264,7 +264,7 @@ export default function CreateChallengeScreen() {
                 <TextInput
                   style={[s.input, { minHeight: 80, textAlignVertical: 'top' }]}
                   placeholder="Describe the challenge..."
-                  placeholderTextColor={C.dimmed}
+                  placeholderTextColor={C.muted}
                   value={description}
                   onChangeText={setDescription}
                   multiline
@@ -328,25 +328,25 @@ export default function CreateChallengeScreen() {
               {scoringModes.includes('workouts') && (
                 <View style={s.inputGroup}>
                   <Text style={s.label}>POINTS PER WORKOUT</Text>
-                  <TextInput accessibilityLabel="Points per workout" style={s.input} value={pointsPerWorkout} onChangeText={setPointsPerWorkout} keyboardType="number-pad" placeholderTextColor={C.dimmed} />
+                  <TextInput accessibilityLabel="Points per workout" style={s.input} value={pointsPerWorkout} onChangeText={setPointsPerWorkout} keyboardType="number-pad" placeholderTextColor={C.muted} />
                 </View>
               )}
               {scoringModes.includes('steps') && (
                 <View style={s.inputGroup}>
                   <Text style={s.label}>POINTS PER 1,000 STEPS</Text>
-                  <TextInput accessibilityLabel="Points per 1,000 steps" style={s.input} value={pointsPer1000Steps} onChangeText={setPointsPer1000Steps} keyboardType="number-pad" placeholderTextColor={C.dimmed} />
+                  <TextInput accessibilityLabel="Points per 1,000 steps" style={s.input} value={pointsPer1000Steps} onChangeText={setPointsPer1000Steps} keyboardType="number-pad" placeholderTextColor={C.muted} />
                 </View>
               )}
               {scoringModes.includes('distance_km') && (
                 <View style={s.inputGroup}>
                   <Text style={s.label}>POINTS PER KM</Text>
-                  <TextInput accessibilityLabel="Points per km" style={s.input} value={pointsPerKm} onChangeText={setPointsPerKm} keyboardType="decimal-pad" placeholderTextColor={C.dimmed} />
+                  <TextInput accessibilityLabel="Points per km" style={s.input} value={pointsPerKm} onChangeText={setPointsPerKm} keyboardType="decimal-pad" placeholderTextColor={C.muted} />
                 </View>
               )}
               {scoringModes.includes('duration_min') && (
                 <View style={s.inputGroup}>
                   <Text style={s.label}>POINTS PER 30 MINUTES</Text>
-                  <TextInput accessibilityLabel="Points per 30 minutes" style={s.input} value={pointsPer30min} onChangeText={setPointsPer30min} keyboardType="number-pad" placeholderTextColor={C.dimmed} />
+                  <TextInput accessibilityLabel="Points per 30 minutes" style={s.input} value={pointsPer30min} onChangeText={setPointsPer30min} keyboardType="number-pad" placeholderTextColor={C.muted} />
                 </View>
               )}
             </>
@@ -363,7 +363,7 @@ export default function CreateChallengeScreen() {
                   onChangeText={setBacklogDays}
                   keyboardType="number-pad"
                   placeholder="7"
-                  placeholderTextColor={C.dimmed}
+                  placeholderTextColor={C.muted}
                 />
                 <Text style={s.hint}>How many days back can workouts be logged?</Text>
               </View>
@@ -385,7 +385,7 @@ export default function CreateChallengeScreen() {
                 <Switch
                   value={isPublic}
                   onValueChange={v => { if (!isPro) { setUpgradeVisible(true); return; } setIsPublic(v); if (!v) setRenewalType('none'); }}
-                  trackColor={{ false: C.dimmed, true: C.primary }}
+                  trackColor={{ false: C.muted, true: C.primary }}
                   thumbColor="#fff"
                   disabled={!isPro}
                   accessibilityRole="switch"
@@ -522,7 +522,7 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: C.border,
   },
-  backText: { color: C.muted2, fontSize: 14, fontWeight: '600' },
+  backText: { color: C.muted, fontSize: 14, fontWeight: '600' },
   title: { fontSize: 17, fontWeight: '800', color: C.text },
 
   progressRow: {
@@ -553,11 +553,11 @@ const s = StyleSheet.create({
     zIndex: 1,
   },
   progressDotActive: { backgroundColor: C.primary, borderColor: C.primary },
-  progressDotText: { fontSize: 12, fontWeight: '800', color: C.muted2 },
+  progressDotText: { fontSize: 12, fontWeight: '800', color: C.muted },
   stepLabel: {
     textAlign: 'center',
     fontSize: 13,
-    color: C.muted2,
+    color: C.muted,
     fontWeight: '600',
     marginBottom: 4,
   },
@@ -569,9 +569,9 @@ const s = StyleSheet.create({
     borderRadius: 12, paddingVertical: 10, alignItems: 'center', gap: 4,
   },
   templateIcon: { fontSize: 20 },
-  templateLabel: { fontSize: 11, fontWeight: '700', color: C.muted2, letterSpacing: 0.5 },
-  label: { fontSize: 11, fontWeight: '700', color: C.muted2, letterSpacing: 1.5, marginBottom: 8 },
-  hint: { fontSize: 12, color: C.muted2, marginTop: 5 },
+  templateLabel: { fontSize: 11, fontWeight: '700', color: C.muted, letterSpacing: 0.5 },
+  label: { fontSize: 11, fontWeight: '700', color: C.muted, letterSpacing: 1.5, marginBottom: 8 },
+  hint: { fontSize: 12, color: C.muted, marginTop: 5 },
   input: {
     backgroundColor: C.card,
     borderWidth: 1,
@@ -611,7 +611,7 @@ const s = StyleSheet.create({
     height: 22,
     borderRadius: 6,
     borderWidth: 2,
-    borderColor: C.muted2,
+    borderColor: C.muted,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -630,18 +630,18 @@ const s = StyleSheet.create({
     marginBottom: 8,
   },
   switchLabel: { fontSize: 14, color: C.text, fontWeight: '600' },
-  switchHint: { fontSize: 11, color: C.muted2, marginTop: 2 },
+  switchHint: { fontSize: 11, color: C.muted, marginTop: 2 },
 
   formRow: { marginBottom: 16 },
-  formLabel: { fontSize: 12, fontWeight: '700', color: C.muted2, letterSpacing: 1, marginBottom: 10 },
+  formLabel: { fontSize: 12, fontWeight: '700', color: C.muted, letterSpacing: 1, marginBottom: 10 },
   maxBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', backgroundColor: 'rgba(255,255,255,0.04)' },
   maxBtnActive: { borderColor: C.primary, backgroundColor: C.primary + '18' },
-  maxBtnText: { fontSize: 13, fontWeight: '700', color: C.muted2 },
+  maxBtnText: { fontSize: 13, fontWeight: '700', color: C.muted },
   maxBtnTextActive: { color: C.primary },
 
   presetBtn: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)', backgroundColor: 'rgba(255,255,255,0.04)' },
   presetBtnActive: { borderColor: C.primary, backgroundColor: C.primary + '18' },
-  presetBtnText: { fontSize: 13, fontWeight: '700', color: C.muted2 },
+  presetBtnText: { fontSize: 13, fontWeight: '700', color: C.muted },
   presetBtnTextActive: { color: C.primary },
 
   summaryCard: {
@@ -654,7 +654,7 @@ const s = StyleSheet.create({
     gap: 6,
   },
   summaryTitle: { fontSize: 20, fontWeight: '800', color: C.text },
-  summaryDesc: { fontSize: 14, color: C.muted2, lineHeight: 20 },
+  summaryDesc: { fontSize: 14, color: C.muted, lineHeight: 20 },
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -664,7 +664,7 @@ const s = StyleSheet.create({
     marginBottom: 6,
     gap: 12,
   },
-  summaryLabel: { fontSize: 12, color: C.muted2, fontWeight: '600' },
+  summaryLabel: { fontSize: 12, color: C.muted, fontWeight: '600' },
   summaryValue: { fontSize: 13, color: C.text, fontWeight: '600', flex: 1, textAlign: 'right' },
 
   nextBtn: {

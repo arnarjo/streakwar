@@ -136,7 +136,7 @@ export default function ChallengesScreen() {
         <Text style={s.title} accessibilityRole="header">Challenges</Text>
         <View style={s.headerBtns}>
           <TouchableOpacity style={s.joinBtn} onPress={() => setJoinModalOpen(true)} accessibilityRole="button" accessibilityLabel="Enter invite code">
-            <Text style={s.joinBtnText}>Code</Text>
+            <Text style={s.joinBtnText}>Join with code</Text>
           </TouchableOpacity>
           <TouchableOpacity style={s.createBtn} onPress={handleNewChallenge} accessibilityRole="button" accessibilityLabel="New challenge">
             <Text style={s.createBtnText}>+ New</Text>
@@ -145,10 +145,9 @@ export default function ChallengesScreen() {
       </View>
 
       <TouchableOpacity style={s.quickBanner} onPress={handleQuickBanner} activeOpacity={0.8} accessibilityRole="button">
-        <View style={s.quickMode}><Text style={s.quickModeText}>7D</Text></View>
         <View style={{ flex: 1 }}>
           <Text style={s.quickBannerTitle}>Challenge a friend</Text>
-          <Text style={s.quickBannerSub}>Work together or go head-to-head.</Text>
+          <Text style={s.quickBannerSub}>Seven days. Work together or go head-to-head.</Text>
         </View>
         <Text style={s.quickBannerArrow}>→</Text>
       </TouchableOpacity>
@@ -181,9 +180,15 @@ export default function ChallengesScreen() {
                   {tab === 'active' ? 'No active challenges' : tab === 'upcoming' ? 'No upcoming challenges' : 'No completed challenges'}
                 </Text>
                 {tab === 'active' && (
-                  <TouchableOpacity style={s.emptyBtn} onPress={handleNewChallenge}>
-                    <Text style={s.emptyBtnText}>Create a challenge</Text>
-                  </TouchableOpacity>
+                  <>
+                    <Text style={s.emptyText}>Join a public challenge or start your own.</Text>
+                    <TouchableOpacity style={[s.emptyBtn, s.emptyPrimary]} onPress={() => setTab('discover')} accessibilityRole="button">
+                      <Text style={s.emptyPrimaryText}>Browse challenges</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={s.emptyBtn} onPress={handleNewChallenge} accessibilityRole="button">
+                      <Text style={s.emptyBtnText}>Create a challenge</Text>
+                    </TouchableOpacity>
+                  </>
                 )}
               </View>
             ) : null
@@ -246,7 +251,7 @@ export default function ChallengesScreen() {
                   <TextInput
                     style={s.nameInput}
                     placeholder="Challenge name"
-                    placeholderTextColor={C.dimmed}
+                    placeholderTextColor={C.muted}
                     value={quickName}
                     onChangeText={setQuickName}
                     autoCorrect={false}
@@ -290,7 +295,7 @@ export default function ChallengesScreen() {
               <TextInput
                 style={s.codeInput}
                 placeholder="AB12CD34"
-                placeholderTextColor={C.dimmed}
+                placeholderTextColor={C.muted}
                 value={code}
                 onChangeText={t => setCode(t.toUpperCase())}
                 autoCapitalize="characters"
@@ -338,25 +343,23 @@ const s = StyleSheet.create({
   emptyTitle: { fontSize: 16, fontFamily: F.bold, color: C.text },
   emptyBtn: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },
   emptyBtnText: { color: C.primary, fontFamily: F.bold, fontSize: 14 },
+  emptyText: { fontSize: 14, color: C.text2, fontFamily: F.ui, marginBottom: 6 },
+  emptyPrimary: { alignSelf: 'stretch', alignItems: 'center', backgroundColor: C.primary, borderRadius: 11, paddingHorizontal: 14 },
+  emptyPrimaryText: { color: C.onPrimary, fontFamily: F.bold, fontSize: 14 },
   modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
   modalSheet: { backgroundColor: C.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40, gap: 12 },
   modalHandle: { width: 36, height: 4, backgroundColor: C.border, borderRadius: 2, alignSelf: 'center', marginBottom: 8 },
   modalTitle: { fontSize: 20, fontWeight: '800', fontFamily: F.disp, color: C.text },
-  modalSub: { fontSize: 14, color: C.muted2 },
+  modalSub: { fontSize: 14, color: C.muted },
   codeInput: { backgroundColor: C.bg, borderWidth: 1, borderColor: C.border, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, color: C.text, fontSize: 24, fontWeight: '800', fontFamily: F.disp, letterSpacing: 6, textAlign: 'center' },
   joinConfirmBtn: { backgroundColor: C.primary, borderRadius: 14, paddingVertical: 15, alignItems: 'center', marginTop: 4 },
   joinConfirmBtnText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 15 },
   cancelBtn: { alignItems: 'center', paddingVertical: 4 },
-  cancelBtnText: { color: C.muted2, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
+  cancelBtnText: { color: C.muted, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
   quickBanner: {
     flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#2B211C',
     borderWidth: 1, borderColor: '#54382D', borderRadius: 17, padding: 15, marginHorizontal: 20, marginBottom: 14,
   },
-  quickMode: {
-    minWidth: 43, minHeight: 42, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#3C2A22', borderRadius: 11,
-  },
-  quickModeText: { color: C.primary, fontFamily: F.disp, fontSize: 15 },
   quickBannerTitle: { fontSize: 17, fontFamily: F.bold, color: C.text },
   quickBannerSub: { fontSize: 13, color: C.muted, marginTop: 3, fontFamily: F.ui },
   quickBannerArrow: { fontSize: 22, color: C.primary, fontFamily: F.bold },
