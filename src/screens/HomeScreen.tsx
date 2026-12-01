@@ -115,12 +115,10 @@ export default function HomeScreen() {
     }
 
     const milestoneIds = data.map((m: any) => m.id);
-    const [{ data: allReactions }] = await Promise.all([
-      supabase
-        .from('milestone_reactions')
-        .select('milestone_id, reaction, user_id')
-        .in('milestone_id', milestoneIds),
-    ]);
+    const { data: allReactions } = await supabase
+      .from('milestone_reactions')
+      .select('milestone_id, reaction, user_id')
+      .in('milestone_id', milestoneIds);
 
     const reactionsByMilestone = new Map<string, { counts: Record<string, number>; myReaction: string | null }>();
     for (const r of allReactions ?? []) {
@@ -298,7 +296,7 @@ export default function HomeScreen() {
 
       {leagueMembers.length > 0 && myRank !== null && (
         <TouchableOpacity style={s.banner} accessibilityRole="button" onPress={() => navigation.navigate('Leaderboard')} activeOpacity={0.85}>
-          <View style={[s.bannerIcon, { backgroundColor: (tierMeta?.color ?? '#B45309') + '18' }]}>
+          <View style={[s.bannerIcon, { backgroundColor: (tierMeta?.color ?? C.bronze) + '18' }]}>
             <Text style={{ fontSize: 22 }}>{tierMeta?.emoji ?? '🥉'}</Text>
           </View>
           <View style={{ flex: 1 }}>

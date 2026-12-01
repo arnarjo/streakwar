@@ -106,7 +106,7 @@ export default function SignupScreen({ navigation }: Props) {
     if (/[0-9]/.test(password)) score++;
     if (/[^A-Za-z0-9]/.test(password)) score++;
     if (score <= 1) return { label: 'Weak',   color: C.error,   width: '20%' };
-    if (score === 2) return { label: 'Fair',   color: '#FBBF24', width: '40%' };
+    if (score === 2) return { label: 'Fair',   color: C.warning, width: '40%' };
     if (score === 3) return { label: 'Good',   color: '#38BDF8', width: '65%' };
     if (score === 4) return { label: 'Strong', color: C.success, width: '85%' };
     return { label: 'Excellent 💪', color: C.success, width: '100%' };

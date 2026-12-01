@@ -7,7 +7,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { SCORING_MODE_LABELS } from '../types/database';
 import type { FitnessChallenge } from '../types/database';
-import { C, F } from '../theme';
+import { C, F, a } from '../theme';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
@@ -43,8 +43,8 @@ function JoinButton({ item, joined, full, busy, onJoin, onOpen }: JoinButtonProp
 
 const BADGE_STYLE: Record<string, { border: string; badge: string; label: string }> = {
   daily:   { border: '#10B981', badge: '#10B98120', label: 'Daily' },
-  weekly:  { border: C.primary, badge: '#F9731620', label: 'Weekly' },
-  monthly: { border: C.gold,    badge: '#F59E0B20', label: 'Monthly' },
+  weekly:  { border: C.primary, badge: a(C.primary, 0.125), label: 'Weekly' },
+  monthly: { border: C.gold,    badge: a(C.gold, 0.125), label: 'Monthly' },
   none:    { border: C.muted2,  badge: 'rgba(255,255,255,0.04)', label: 'Special' },
   community: { border: C.muted2, badge: 'rgba(255,255,255,0.04)', label: 'Community' },
 };

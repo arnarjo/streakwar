@@ -9,19 +9,13 @@ dist
 /android
 GoogleService-Info.plist
 
-# Local tooling, backend sources, and design history
+# Local tooling, backend sources, tests and design files
 /.git
-/.claude
-/.claude-flow
 /.github
-/.mcp.json
+/.claude
+/CLAUDE.md
 /supabase
-/prototype
 /src/__tests__
-/docs/superpowers
 /docs/design
 /docs/*.md
-/CLAUDE.md
 /*.png
-/{,
-/({,

@@ -26,7 +26,7 @@ import { format, subWeeks } from 'date-fns';
 import { startOfLocalWeek, toLocalDate } from '../lib/dateUtils';
 import { promptStreakFreeze } from '../lib/streakFreeze';
 import { WeeklyActivity, PREVIOUS_ACTIVITY_WEEKS } from '../components/WeeklyActivity';
-import { C, F } from '../theme';
+import { C, F, a } from '../theme';
 
 
 type ActivityHistory = { userId: string; today: string; counts: Map<string, number> | null };
@@ -493,9 +493,9 @@ const s = StyleSheet.create({
   streakNum: { fontSize: 32, fontWeight: '900', fontFamily: F.disp, color: C.primary },
   streakLabel: { fontSize: 12, color: C.muted, fontWeight: '600', fontFamily: F.medium },
   streakDivider: { width: 1, backgroundColor: C.border, marginHorizontal: 16 },
-  freezeBtn: { backgroundColor: '#22C55E15', borderWidth: 1, borderColor: '#22C55E40', borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
+  freezeBtn: { backgroundColor: a(C.success, 0.08), borderWidth: 1, borderColor: a(C.success, 0.25), borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
   freezeBtnUsed: { backgroundColor: 'transparent', borderColor: C.border },
-  freezeBtnText: { fontSize: 13, fontWeight: '700', fontFamily: F.bold, color: '#22C55E' },
+  freezeBtnText: { fontSize: 13, fontWeight: '700', fontFamily: F.bold, color: C.success },
 
   syncCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.success + '10', borderWidth: 1, borderColor: C.success + '30', borderRadius: 12, padding: 14, marginBottom: 8, gap: 10 },
   syncLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
