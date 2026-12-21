@@ -1,5 +1,5 @@
 import { SocialSignInButtons } from '../../components/SocialSignInButtons';
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, Alert,
@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { useAuth } from '../../hooks/useAuth';
+import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import { C, F } from '../../theme';
 
 type Props = { navigation: NativeStackNavigationProp<RootStackParamList, 'Signup'> };
@@ -30,6 +31,10 @@ export default function SignupScreen({ navigation }: Props) {
   const [step, setStep] = useState<1 | 2>(1);
   const shakeAnim = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef<ScrollView>(null);
+  const keyboardInset = useKeyboardInset();
+
+  // Each step starts at its heading; the ScrollView would otherwise keep step 1's offset.
+  useEffect(() => { scrollRef.current?.scrollTo({ y: 0, animated: false }); }, [step]);
 
   async function handleSocialSignIn(provider: 'google' | 'facebook') {
     setSocialLoading(provider);
@@ -117,7 +122,7 @@ export default function SignupScreen({ navigation }: Props) {
   return (
     <SafeAreaView style={s.container}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, paddingBottom: keyboardInset }}>
         <ScrollView
           ref={scrollRef}
           contentContainerStyle={s.scroll}

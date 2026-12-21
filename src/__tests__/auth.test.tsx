@@ -1,6 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import React from 'react';
-import { Alert, ScrollView, TextInput } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
 import * as Linking from 'expo-linking';
@@ -92,6 +92,37 @@ it('scrolls step 1 to Username and Next when the keyboard shrinks the form', () 
     fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 600 } } });
     expect(scrollToEnd).toHaveBeenCalledTimes(1);
   } finally { focused.mockRestore(); }
+});
+
+it('starts step 2 at its heading and keeps the form above the Android keyboard', () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'android');
+  const listeners: Record<string, (e: unknown) => void> = {};
+  const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, cb: (e: unknown) => void) => {
+    listeners[event] = cb;
+    return { remove: jest.fn() };
+  }) as never);
+  try {
+    render(
+      <SafeAreaProvider initialMetrics={{
+        frame: { x: 0, y: 0, width: 360, height: 640 },
+        insets: { top: 0, left: 0, bottom: 0, right: 0 },
+      }}>
+        <AuthProvider><SignupScreen navigation={{ navigate: jest.fn() } as never} /></AuthProvider>
+      </SafeAreaProvider>,
+    );
+    const form = () => StyleSheet.flatten(screen.UNSAFE_getByType(KeyboardAvoidingView).props.style);
+    act(() => listeners.keyboardDidShow({ endCoordinates: { height: 280, screenY: 640 } }));
+    expect(form().paddingBottom).toBe(280);
+    act(() => listeners.keyboardDidHide({ endCoordinates: { height: 0, screenY: 640 } }));
+    expect(form().paddingBottom).toBe(0);
+
+    const scrollTo = jest.spyOn(screen.UNSAFE_getByType(ScrollView).instance, 'scrollTo');
+    fireEvent.changeText(screen.getByPlaceholderText('Jane Smith'), 'Test Runner');
+    fireEvent.changeText(screen.getByPlaceholderText('jane.smith'), 'test.runner');
+    fireEvent.press(screen.getByText('Next →'));
+    expect(screen.getByPlaceholderText('you@example.com')).toBeTruthy();
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+  } finally { addListener.mockRestore(); os.restore(); }
 });
 
 it.each([true, false])('asks for email confirmation only when signup has no session (active session: %s)', async hasSession => {

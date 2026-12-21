@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity,
   StatusBar, TextInput, Alert, Modal, KeyboardAvoidingView, Platform, Share, ScrollView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { CompositeNavigationProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
@@ -45,6 +45,11 @@ export default function ChallengesScreen() {
   const [quickName, setQuickName] = useState('');
   const [quickCreating, setQuickCreating] = useState(false);
   const [quickChallenge, setQuickChallenge] = useState<FitnessChallenge | null>(null);
+  const [sheetTyping, setSheetTyping] = useState(false);
+  const { top } = useSafeAreaInsets();
+  // An Android modal gets no usable keyboard events, so the sheet moves to the top while its field is focused.
+  const raisedSheet = Platform.OS === 'android' && sheetTyping && { justifyContent: 'flex-start' as const, paddingTop: top };
+  useEffect(() => { if (!quickModalOpen && !joinModalOpen) setSheetTyping(false); }, [quickModalOpen, joinModalOpen]);
   const quickChallengeName = quickName.trim() || (quickMode === 'together' ? '7-Day Team Goal' : '7-Day Challenge');
 
   const activeCount = myChallenges.filter(c => c.created_by === profile?.id && (c.status === 'active' || c.status === 'upcoming')).length;
@@ -203,10 +208,10 @@ export default function ChallengesScreen() {
 
       {/* Friend challenge */}
       <Modal visible={quickModalOpen} onRequestClose={closeQuickModal} animationType="slide" presentationStyle="pageSheet" transparent>
-        <View style={s.modalOverlay}>
+        <View style={[s.modalOverlay, !quickChallenge && raisedSheet]}>
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-            <View style={s.modalSheet}>
-              <View style={s.modalHandle} />
+            <View style={[s.modalSheet, !quickChallenge && raisedSheet && s.modalSheetRaised]}>
+              {!(raisedSheet && !quickChallenge) && <View style={s.modalHandle} />}
               {quickChallenge ? (
                 <>
                   <Text style={s.modalTitle}>Challenge created</Text>
@@ -254,6 +259,8 @@ export default function ChallengesScreen() {
                     placeholderTextColor={C.muted}
                     value={quickName}
                     onChangeText={setQuickName}
+                    onFocus={() => setSheetTyping(true)}
+                    onBlur={() => setSheetTyping(false)}
                     autoCorrect={false}
                     maxLength={60}
                   />
@@ -286,10 +293,10 @@ export default function ChallengesScreen() {
       />
 
       <Modal visible={joinModalOpen} onRequestClose={() => setJoinModalOpen(false)} animationType="slide" presentationStyle="pageSheet" transparent>
-        <View style={s.modalOverlay}>
+        <View style={[s.modalOverlay, raisedSheet]}>
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-            <View style={s.modalSheet}>
-              <View style={s.modalHandle} />
+            <View style={[s.modalSheet, raisedSheet && s.modalSheetRaised]}>
+              {!raisedSheet && <View style={s.modalHandle} />}
               <Text style={s.modalTitle}>Join with a code</Text>
               <Text style={s.modalSub}>Enter the 8- or 12-character invite code.</Text>
               <TextInput
@@ -298,6 +305,8 @@ export default function ChallengesScreen() {
                 placeholderTextColor={C.muted}
                 value={code}
                 onChangeText={t => setCode(t.toUpperCase())}
+                onFocus={() => setSheetTyping(true)}
+                onBlur={() => setSheetTyping(false)}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 maxLength={12}
@@ -348,6 +357,8 @@ const s = StyleSheet.create({
   emptyPrimaryText: { color: C.onPrimary, fontFamily: F.bold, fontSize: 14 },
   modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
   modalSheet: { backgroundColor: C.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40, gap: 12 },
+  // Without the handle and top padding the Create button stays clear of the keyboard on a Nexus 5 at font 1.3.
+  modalSheetRaised: { borderRadius: 24, marginHorizontal: 8, paddingTop: 12, paddingBottom: 24 },
   modalHandle: { width: 36, height: 4, backgroundColor: C.border, borderRadius: 2, alignSelf: 'center', marginBottom: 8 },
   modalTitle: { fontSize: 20, fontWeight: '800', fontFamily: F.disp, color: C.text },
   modalSub: { fontSize: 14, color: C.muted },

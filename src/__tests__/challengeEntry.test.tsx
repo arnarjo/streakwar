@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Image, ScrollView, StyleSheet } from 'react-native';
+import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
 import { addDays, format } from 'date-fns';
 import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -101,6 +101,23 @@ it('sets a Quick 1v1 to two players and seven calendar days', async () => {
     max_participants: 2,
   })));
   expect(await screen.findByText('TEST1234')).toBeTruthy();
+});
+
+it.each([
+  ['Challenge a friend', 'Challenge name'],
+  ['Join with code', 'AB12CD34'],
+])('moves the %s sheet to the top while its field is focused on Android', (button, placeholder) => {
+  const os = jest.replaceProperty(Platform, 'OS', 'android');
+  try {
+    renderScreen(<ChallengesScreen />);
+    fireEvent.press(screen.getByText(button));
+    const overlay = () => StyleSheet.flatten(screen.UNSAFE_getByType(KeyboardAvoidingView).parent!.props.style);
+    expect(overlay().justifyContent).toBe('flex-end');
+    fireEvent(screen.getByPlaceholderText(placeholder), 'focus');
+    expect(overlay().justifyContent).toBe('flex-start');
+    fireEvent(screen.getByPlaceholderText(placeholder), 'blur');
+    expect(overlay().justifyContent).toBe('flex-end');
+  } finally { os.restore(); }
 });
 
 it('opens the joined challenge after a valid invite code', async () => {
