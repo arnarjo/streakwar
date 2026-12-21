@@ -212,7 +212,7 @@ export default function ChallengesScreen() {
                   <Text style={s.modalTitle}>Challenge created</Text>
                   <Text style={s.modalSub}>Share this code with your friend</Text>
                   <View style={s.inviteCodeBox}>
-                    <Text style={s.inviteCode}>{quickChallenge.invite_code}</Text>
+                    <Text style={s.inviteCode} numberOfLines={1} adjustsFontSizeToFit>{quickChallenge.invite_code}</Text>
                   </View>
                   <TouchableOpacity style={s.joinConfirmBtn} onPress={handleShareCode}>
                     <Text style={s.joinConfirmBtnText}>Share invite code</Text>

@@ -504,7 +504,7 @@ const s = StyleSheet.create({
   tab: {
     flexGrow: 1,
     paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 6, // all four tabs still fit a 360 dp phone at normal font size
     alignItems: 'center',
     borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.05)',
