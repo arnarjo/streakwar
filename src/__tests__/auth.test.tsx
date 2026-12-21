@@ -73,25 +73,27 @@ beforeEach(() => {
   });
 });
 
-it('scrolls step 1 to Username and Next when the keyboard shrinks the form', () => {
-  const focused = jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({} as never);
-  try {
-    render(
-      <SafeAreaProvider initialMetrics={{
-        frame: { x: 0, y: 0, width: 360, height: 640 },
-        insets: { top: 0, left: 0, bottom: 0, right: 0 },
-      }}>
-        <AuthProvider><SignupScreen navigation={{ navigate: jest.fn() } as never} /></AuthProvider>
-      </SafeAreaProvider>,
-    );
-    const scroll = screen.UNSAFE_getByType(ScrollView);
-    const scrollToEnd = jest.spyOn(scroll.instance, 'scrollToEnd');
-    fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 300 } } });
-    expect(scrollToEnd).toHaveBeenCalledTimes(1);
-    focused.mockReturnValue(null as never);
-    fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 600 } } });
-    expect(scrollToEnd).toHaveBeenCalledTimes(1);
-  } finally { focused.mockRestore(); }
+it('scrolls step 1 to Username and Next once Username has focus, not while Full name is typed in', () => {
+  render(
+    <SafeAreaProvider initialMetrics={{
+      frame: { x: 0, y: 0, width: 360, height: 640 },
+      insets: { top: 0, left: 0, bottom: 0, right: 0 },
+    }}>
+      <AuthProvider><SignupScreen navigation={{ navigate: jest.fn() } as never} /></AuthProvider>
+    </SafeAreaProvider>,
+  );
+  const scroll = screen.UNSAFE_getByType(ScrollView);
+  const scrollToEnd = jest.spyOn(scroll.instance, 'scrollToEnd');
+  const username = screen.UNSAFE_getAllByType(TextInput)[1];
+  const usernameFocused = jest.spyOn(username.instance, 'isFocused').mockReturnValue(false);
+  fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 300 } } });
+  expect(scrollToEnd).not.toHaveBeenCalled();
+
+  fireEvent(screen.getByPlaceholderText('jane.smith'), 'focus');
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  usernameFocused.mockReturnValue(true);
+  fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 280 } } });
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
 });
 
 it('starts step 2 at its heading and keeps the form above the Android keyboard', () => {

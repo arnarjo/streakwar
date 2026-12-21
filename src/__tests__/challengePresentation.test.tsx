@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Share, StyleSheet } from 'react-native';
+import { Alert, ScrollView, Share, StyleSheet, Text } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import ChallengeDetailScreen from '../screens/ChallengeDetailScreen';
@@ -168,8 +168,9 @@ it('shows the invite code on the leaderboard while you are the only participant'
 
 it('loads public community and official challenges together and opens the joined challenge', async () => {
   const joinPublic = jest.fn().mockResolvedValue({ error: null });
-  renderScreen(<DiscoverChallengesScreen myChallenges={[]} joinPublic={joinPublic} />);
+  renderScreen(<DiscoverChallengesScreen header={<Text accessibilityRole="header">Challenges</Text>} myChallenges={[]} joinPublic={joinPublic} />);
   const action = await screen.findByRole('button', { name: 'Join Weekend Movers' });
+  expect(within(screen.UNSAFE_getByType(ScrollView)).getByRole('header', { name: 'Challenges' })).toBeTruthy();
   expect(mockFilters).toHaveBeenCalledWith('is_public', true);
   expect(screen.getByRole('header', { name: 'Daily missions' })).toBeTruthy();
   expect(screen.getByRole('header', { name: 'Weekly challenges' })).toBeTruthy();

@@ -31,6 +31,7 @@ export default function SignupScreen({ navigation }: Props) {
   const [step, setStep] = useState<1 | 2>(1);
   const shakeAnim = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef<ScrollView>(null);
+  const usernameRef = useRef<TextInput>(null);
   const keyboardInset = useKeyboardInset();
 
   // Each step starts at its heading; the ScrollView would otherwise keep step 1's offset.
@@ -128,8 +129,8 @@ export default function SignupScreen({ navigation }: Props) {
           contentContainerStyle={s.scroll}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          // The keyboard shrinks this view; step 1 ends with Username and Next, so keep the end in sight.
-          onLayout={() => { if (step === 1 && TextInput.State.currentlyFocusedInput()) scrollRef.current?.scrollToEnd(); }}
+          // While Username is typed in, keep Username and Next, the end of step 1, above the keyboard.
+          onLayout={() => { if (step === 1 && usernameRef.current?.isFocused()) scrollRef.current?.scrollToEnd(); }}
         >
 
           <TouchableOpacity style={s.backBtn} onPress={() => step === 2 ? setStep(1) : navigation.goBack()}>
@@ -180,6 +181,8 @@ export default function SignupScreen({ navigation }: Props) {
                   <View style={s.prefixRow}>
                     <View style={s.prefixBox}><Text style={s.prefixText}>@</Text></View>
                     <TextInput
+                      ref={usernameRef}
+                      onFocus={() => scrollRef.current?.scrollToEnd()}
                       style={[s.input, s.prefixInput, errors.username && s.inputError]}
                       placeholder="jane.smith"
                       placeholderTextColor={C.muted}
