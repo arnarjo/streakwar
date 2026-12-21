@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
+import { Alert, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
 import { addDays, format } from 'date-fns';
 import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -118,6 +118,14 @@ it.each([
     fireEvent(screen.getByPlaceholderText(placeholder), 'blur');
     expect(overlay().justifyContent).toBe('flex-end');
   } finally { os.restore(); }
+});
+
+it('scrolls the header away with the challenge list so a small screen shows more than one challenge', () => {
+  renderScreen(<ChallengesScreen />);
+  const list = within(screen.UNSAFE_getByType(FlatList));
+  expect(list.getByRole('header', { name: 'Challenges' })).toBeTruthy();
+  expect(list.getByText('Challenge a friend')).toBeTruthy();
+  expect(list.getByRole('tab', { name: 'Active' })).toBeTruthy();
 });
 
 it('opens the joined challenge after a valid invite code', async () => {

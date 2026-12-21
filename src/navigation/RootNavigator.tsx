@@ -113,9 +113,9 @@ function MainTabs() {
           paddingTop: 5,
           paddingBottom: Math.max(bottom, 7),
         },
-        // Shrink a long label to fit its tab instead of cutting it to "Leaderbo…" at large font sizes.
+        // Capped scaling keeps all four labels the same size; shrinking only covers very narrow phones.
         tabBarLabel: ({ color, children }) => (
-          <Text numberOfLines={1} adjustsFontSizeToFit style={{ color, marginBottom: 2, fontSize: 11, fontFamily: F.medium }}>
+          <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={{ color, marginBottom: 2, fontSize: 11, fontFamily: F.medium }}>
             {children}
           </Text>
         ),

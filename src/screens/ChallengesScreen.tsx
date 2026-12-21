@@ -133,10 +133,9 @@ export default function ChallengesScreen() {
     setQuickChallenge(null);
   }
 
-  return (
-    <SafeAreaView style={s.container} edges={['top']}>
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
-
+  // The header scrolls with the list, so a small screen at a large font still shows more than one challenge.
+  const header = (
+    <>
       <View style={s.header}>
         <Text style={s.title} accessibilityRole="header">Challenges</Text>
         <View style={s.headerBtns}>
@@ -148,7 +147,6 @@ export default function ChallengesScreen() {
           </TouchableOpacity>
         </View>
       </View>
-
       <TouchableOpacity style={s.quickBanner} onPress={handleQuickBanner} activeOpacity={0.8} accessibilityRole="button">
         <View style={{ flex: 1 }}>
           <Text style={s.quickBannerTitle}>Challenge a friend</Text>
@@ -156,7 +154,6 @@ export default function ChallengesScreen() {
         </View>
         <Text style={s.quickBannerArrow}>→</Text>
       </TouchableOpacity>
-
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabScroller} contentContainerStyle={s.tabs}>
         {(Object.keys(TAB_LABELS) as Tab[]).map(t => (
           <TouchableOpacity key={t} style={[s.tab, tab === t && s.tabActive]} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
@@ -164,9 +161,17 @@ export default function ChallengesScreen() {
           </TouchableOpacity>
         ))}
       </ScrollView>
+    </>
+  );
+
+  return (
+    <SafeAreaView style={s.container} edges={['top']}>
+      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
 
       {tab !== 'discover' ? (
         <FlatList
+          ListHeaderComponent={header}
+          ListHeaderComponentStyle={s.listHeader}
           data={filtered}
           keyExtractor={c => c.id}
           contentContainerStyle={s.list}
@@ -201,6 +206,7 @@ export default function ChallengesScreen() {
         />
       ) : (
         <DiscoverChallengesScreen
+          header={header}
           myChallenges={myChallenges}
           joinPublic={joinPublic}
         />
@@ -348,6 +354,7 @@ const s = StyleSheet.create({
   tabText: { fontSize: 13, color: C.muted, fontFamily: F.medium },
   tabTextActive: { color: C.text, fontFamily: F.bold },
   list: { paddingHorizontal: 20, paddingBottom: 32 },
+  listHeader: { marginHorizontal: -20 },
   empty: { alignItems: 'flex-start', padding: 17, gap: 4, borderRadius: 15, borderWidth: 1, borderColor: C.border, backgroundColor: C.card },
   emptyTitle: { fontSize: 16, fontFamily: F.bold, color: C.text },
   emptyBtn: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },

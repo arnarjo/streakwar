@@ -168,22 +168,27 @@ export default function ChallengeDetailScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Tabs scroll sideways at large font sizes instead of breaking words */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabsScroll} contentContainerStyle={s.tabs}>
-        {(['leaderboard', 'feed', 'banter', 'info'] as Tab[]).map(t => (
-          <TouchableOpacity
-            key={t}
-            style={[s.tab, tab === t && s.tabActive]}
-            onPress={() => setTab(t)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === t }}
-          >
-            <Text style={[s.tabText, tab === t && s.tabTextActive]}>
-              {t === 'leaderboard' ? (cooperativeGoal ? 'Progress' : '🏆 Leaderboard') : t === 'feed' ? '📸 Feed' : t === 'banter' ? '💬 Banter' : 'ℹ️ Info'}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      {/* Icon above a one-word label keeps all four tabs on screen at large font sizes */}
+      <View style={s.tabs}>
+        {(['leaderboard', 'feed', 'banter', 'info'] as Tab[]).map(t => {
+          const [icon, label] = t === 'leaderboard' ? (cooperativeGoal ? ['🤝', 'Progress'] : ['🏆', 'Ranks'])
+            : t === 'feed' ? ['📸', 'Feed'] : t === 'banter' ? ['💬', 'Banter'] : ['ℹ️', 'Info'];
+          return (
+            <TouchableOpacity
+              key={t}
+              style={[s.tab, tab === t && s.tabActive]}
+              onPress={() => setTab(t)}
+              accessibilityRole="tab"
+              accessibilityLabel={label}
+              accessibilityState={{ selected: tab === t }}
+            >
+              <Text style={[s.tabText, tab === t && s.tabTextActive]} numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={1.6}>
+                {`${icon}\n${label}`}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
 
       {/* Leaderboard tab */}
       {tab === 'leaderboard' && !!cooperativeGoal && (
@@ -494,23 +499,23 @@ const s = StyleSheet.create({
   shareBtn: { padding: 4 },
   shareText: { color: C.primary, fontWeight: '700', fontFamily: F.bold, fontSize: 14 },
 
-  tabsScroll: { flexGrow: 0, marginBottom: 12 },
   tabs: {
-    flexGrow: 1,
     flexDirection: 'row',
     paddingHorizontal: 16,
     gap: 8,
+    marginBottom: 12,
   },
   tab: {
-    flexGrow: 1,
+    flex: 1,
     paddingVertical: 8,
-    paddingHorizontal: 6, // all four tabs still fit a 360 dp phone at normal font size
+    paddingHorizontal: 4,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.05)',
   },
   tabActive: { backgroundColor: C.primary + '20', borderWidth: 1, borderColor: C.primary + '40' },
-  tabText: { fontSize: 12, color: C.muted, fontWeight: '600', fontFamily: F.medium },
+  tabText: { fontSize: 12, color: C.muted, fontWeight: '600', fontFamily: F.medium, textAlign: 'center' },
   tabTextActive: { color: C.primary },
 
   list: { paddingHorizontal: 16, paddingBottom: 100 },

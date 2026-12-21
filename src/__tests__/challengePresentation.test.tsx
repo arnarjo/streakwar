@@ -126,6 +126,16 @@ it('gives first place gold and the tallest podium tier, with silver and bronze b
   }
 }, 20000);
 
+it('keeps all four challenge tabs on screen as an icon over one word', async () => {
+  renderScreen(<ChallengeDetailScreen />);
+  await act(async () => {});
+  for (const name of ['Ranks', 'Feed', 'Banter', 'Info']) {
+    const label = within(screen.getByRole('tab', { name })).getByText(new RegExp(`${name}$`));
+    expect(label.props).toMatchObject({ numberOfLines: 2, adjustsFontSizeToFit: true });
+    expect(label.props.children).toMatch(new RegExp(`\\n${name}$`));
+  }
+}, 20000);
+
 it('shows the podium position as your rank before the database has ranked you', async () => {
   mockUserId = 'Sam';
   mockMine = { rank: null, score: 0 };
