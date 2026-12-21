@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Dimensions, ScrollView } from 'react-native';
+import { Alert, Image, ScrollView, StyleSheet } from 'react-native';
 import { addDays, format } from 'date-fns';
 import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -67,21 +67,20 @@ it('offers account creation directly from the English welcome screen', () => {
   expect(mockNavigate).toHaveBeenCalledWith('Signup');
 });
 
-it.each([
-  { height: 800, fontScale: 1, inScroll: false },
-  { height: 320, fontScale: 1, inScroll: false },
-  { height: 320, fontScale: 2, inScroll: true },
-])('keeps welcome actions reachable at height $height and font scale $fontScale', ({ height, fontScale, inScroll }) => {
-  const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({ width: 360, height, scale: 2, fontScale });
-  try {
-    renderScreen(<OnboardingScreen navigation={{ navigate: mockNavigate } as never} />);
-    const scroll = within(screen.UNSAFE_getByType(ScrollView));
-    expect(!!scroll.queryByText('Create account')).toBe(inScroll);
-    expect(!!scroll.queryByText('Sign in')).toBe(inScroll);
-    expect(screen.getAllByText('Sign in')).toHaveLength(1);
-  } finally {
-    dimensions.mockRestore();
-  }
+it('shrinks the welcome photo before the title, and scrolls only when even a small photo leaves no room', () => {
+  renderScreen(<OnboardingScreen navigation={{ navigate: mockNavigate } as never} />);
+  expect(screen.UNSAFE_queryByType(ScrollView)).toBeNull();
+  const photo = screen.UNSAFE_getByType(Image);
+  expect(StyleSheet.flatten(photo.props.style)).toMatchObject({ flexShrink: 1, minHeight: 0 });
+  fireEvent(photo, 'layout', { nativeEvent: { layout: { height: 100 } } });
+  expect(screen.UNSAFE_queryByType(ScrollView)).toBeNull();
+
+  fireEvent(photo, 'layout', { nativeEvent: { layout: { height: 0 } } });
+  const scroll = within(screen.UNSAFE_getByType(ScrollView));
+  expect(scroll.getByRole('header', { name: 'Move together.' })).toBeTruthy();
+  expect(scroll.getByText('Create account')).toBeTruthy();
+  expect(screen.getAllByText('Sign in')).toHaveLength(1);
+  expect(screen.UNSAFE_queryByType(Image)).toBeNull();
 });
 
 it('sets a Quick 1v1 to two players and seven calendar days', async () => {

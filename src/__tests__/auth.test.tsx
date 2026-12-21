@@ -1,6 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, ScrollView, TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
 import * as Linking from 'expo-linking';
@@ -71,6 +71,27 @@ beforeEach(() => {
     eq: jest.fn().mockReturnThis(),
     maybeSingle: jest.fn().mockResolvedValue({ data: profile, error: null }),
   });
+});
+
+it('scrolls step 1 to Username and Next when the keyboard shrinks the form', () => {
+  const focused = jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({} as never);
+  try {
+    render(
+      <SafeAreaProvider initialMetrics={{
+        frame: { x: 0, y: 0, width: 360, height: 640 },
+        insets: { top: 0, left: 0, bottom: 0, right: 0 },
+      }}>
+        <AuthProvider><SignupScreen navigation={{ navigate: jest.fn() } as never} /></AuthProvider>
+      </SafeAreaProvider>,
+    );
+    const scroll = screen.UNSAFE_getByType(ScrollView);
+    const scrollToEnd = jest.spyOn(scroll.instance, 'scrollToEnd');
+    fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 300 } } });
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+    focused.mockReturnValue(null as never);
+    fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 600 } } });
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  } finally { focused.mockRestore(); }
 });
 
 it.each([true, false])('asks for email confirmation only when signup has no session (active session: %s)', async hasSession => {

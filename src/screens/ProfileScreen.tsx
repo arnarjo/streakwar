@@ -272,7 +272,7 @@ export default function ProfileScreen() {
           ].map(({ label, value }) => (
             <View key={label} style={s.statCard}>
               <Text style={s.statValue}>{value}</Text>
-              <Text style={s.statLabel}>{label}</Text>
+              <Text style={s.statLabel} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
             </View>
           ))}
         </View>

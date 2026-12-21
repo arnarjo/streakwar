@@ -107,7 +107,7 @@ export default function LeaderboardScreen() {
 
       <View style={s.header}>
         <View style={{ flex: 1, paddingRight: 8 }}>
-          <Text style={s.title}>Leaderboard</Text>
+          <Text style={s.title} numberOfLines={1} adjustsFontSizeToFit>Leaderboard</Text>
           <Text style={s.subtitle}>
             {myRank
               ? `#${myRank} ${rankScope} · ${myRank === 1 ? "You're leading! 🥇" : `Keep pushing to reach #${myRank - 1}!`}`
@@ -137,7 +137,7 @@ export default function LeaderboardScreen() {
           { key: 'friends' as Tab, label: 'Friends' },
         ]).map(({ key, label }) => (
           <TouchableOpacity key={key} style={[s.tab, tab === key && s.tabActive]} onPress={() => setTab(key)} accessibilityLabel={`Select ${label} tab`} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}>
-            <Text style={[s.tabText, tab === key && s.tabTextActive]}>{label}</Text>
+            <Text style={[s.tabText, tab === key && s.tabTextActive]} numberOfLines={1} adjustsFontSizeToFit>{label}</Text>
           </TouchableOpacity>
         ))}
       </View>

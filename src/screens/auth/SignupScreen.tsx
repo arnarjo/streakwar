@@ -29,6 +29,7 @@ export default function SignupScreen({ navigation }: Props) {
   const [errors, setErrors] = useState<FormErrors>({});
   const [step, setStep] = useState<1 | 2>(1);
   const shakeAnim = useRef(new Animated.Value(0)).current;
+  const scrollRef = useRef<ScrollView>(null);
 
   async function handleSocialSignIn(provider: 'google' | 'facebook') {
     setSocialLoading(provider);
@@ -117,7 +118,14 @@ export default function SignupScreen({ navigation }: Props) {
     <SafeAreaView style={s.container}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={s.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          // The keyboard shrinks this view; step 1 ends with Username and Next, so keep the end in sight.
+          onLayout={() => { if (step === 1 && TextInput.State.currentlyFocusedInput()) scrollRef.current?.scrollToEnd(); }}
+        >
 
           <TouchableOpacity style={s.backBtn} onPress={() => step === 2 ? setStep(1) : navigation.goBack()}>
             <Text style={s.backText}>← Back</Text>
