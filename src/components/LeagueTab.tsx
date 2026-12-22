@@ -1,10 +1,10 @@
 import React from 'react';
-import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity, useWindowDimensions } from 'react-native';
 import type { LeagueMember, LeagueTier } from '../types/database';
 import { LEAGUE_TIER_META } from '../types/database';
 import { getInitials, formatPts } from '../lib/utils';
 import { C, F } from '../theme';
-import { medalOrRank, rankColor } from '../lib/rankUtils';
+import { medalOrRank, rankColor, stackRankRow } from '../lib/rankUtils';
 
 interface Props {
   leagueMembers: LeagueMember[];
@@ -20,6 +20,8 @@ interface Props {
 
 export function LeagueTab({ leagueMembers, myTier, loading, onRefresh, userId, nudgedToday, onNudge, daysLeft, onBrowseMembers }: Props) {
   const tierMeta = LEAGUE_TIER_META[myTier];
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = stackRankRow(width, fontScale);
 
   return (
     <FlatList
@@ -58,6 +60,7 @@ export function LeagueTab({ leagueMembers, myTier, loading, onRefresh, userId, n
         return (
           <View style={[
             s.row,
+            stacked && s.rowStacked,
             isMe && s.rowMe,
             isPromotion && s.rowPromotion,
             isRelegation && s.rowRelegation,
@@ -70,21 +73,23 @@ export function LeagueTab({ leagueMembers, myTier, loading, onRefresh, userId, n
               <Text style={s.avatarText} maxFontSizeMultiplier={1.3}>{avatarInitials}</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={s.memberName} numberOfLines={1}>{name}{isMe ? ' (you)' : ''}</Text>
+              <Text style={s.memberName} numberOfLines={2}>{name}{isMe ? ' (you)' : ''}</Text>
               {showZone && isPromotion && <Text style={s.promotionLabel}>↑ Promotion zone</Text>}
               {showZone && isRelegation && <Text style={s.relegationLabel}>↓ Relegation zone</Text>}
             </View>
-            <Text style={[s.pts, !item.weekly_points && s.ptsZero]}>{formatPts(item.weekly_points)}</Text>
-            {!isMe && (
-              <TouchableOpacity
-                style={[s.nudgeBtn, nudgedToday.has(item.user_id) && s.nudgeBtnDone]}
-                onPress={() => onNudge(item.user_id, item.full_name ?? item.username)}
-                accessibilityLabel={nudgedToday.has(item.user_id) ? 'Already nudged' : `Nudge ${item.full_name ?? item.username ?? 'this person'}`}
-                accessibilityRole="button"
-              >
-                <Text style={s.nudgeBtnText}>{nudgedToday.has(item.user_id) ? '✓' : '💪'}</Text>
-              </TouchableOpacity>
-            )}
+            <View style={[s.actions, stacked && s.actionsStacked]}>
+              <Text style={[s.pts, !item.weekly_points && s.ptsZero]}>{formatPts(item.weekly_points)}</Text>
+              {!isMe && (
+                <TouchableOpacity
+                  style={[s.nudgeBtn, nudgedToday.has(item.user_id) && s.nudgeBtnDone]}
+                  onPress={() => onNudge(item.user_id, item.full_name ?? item.username)}
+                  accessibilityLabel={nudgedToday.has(item.user_id) ? 'Already nudged' : `Nudge ${item.full_name ?? item.username ?? 'this person'}`}
+                  accessibilityRole="button"
+                >
+                  <Text style={s.nudgeBtnText}>{nudgedToday.has(item.user_id) ? '✓' : '💪'}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
         );
       }}
@@ -101,6 +106,7 @@ const s = StyleSheet.create({
   browseLabel: { color: C.primary, fontFamily: F.bold, fontSize: 14 },
   emptyText:      { fontSize: 14, color: C.muted, textAlign: 'center', lineHeight: 20 },
   row:            { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.border, borderRadius: 12, padding: 12, marginBottom: 6, gap: 10 },
+  rowStacked:     { flexWrap: 'wrap' },
   rowMe:          { borderColor: C.primary + '60', backgroundColor: C.primary + '10' },
   rowPromotion:   { borderLeftWidth: 3, borderLeftColor: C.success },
   rowRelegation:  { borderLeftWidth: 3, borderLeftColor: C.error },
@@ -113,6 +119,8 @@ const s = StyleSheet.create({
   memberName:     { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text },
   promotionLabel: { fontSize: 11, color: C.success, fontWeight: '700', fontFamily: F.bold, marginTop: 2 },
   relegationLabel:{ fontSize: 11, color: C.error, fontWeight: '700', fontFamily: F.bold, marginTop: 2 },
+  actions:        { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  actionsStacked: { width: '100%', justifyContent: 'flex-end' },
   pts:            { fontSize: 15, fontWeight: '900', fontFamily: F.disp, color: C.primary },
   ptsZero:        { color: C.muted },
   nudgeBtn:       { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.primary + '60', alignItems: 'center', justifyContent: 'center' },

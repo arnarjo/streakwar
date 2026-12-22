@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity, use
 import type { LeaderboardEntry } from '../types/database';
 import { getInitials } from '../lib/utils';
 import { C, F } from '../theme';
-import { medalOrRank, rankColor } from '../lib/rankUtils';
+import { medalOrRank, rankColor, stackRankRow } from '../lib/rankUtils';
 
 interface Profile {
   full_name: string | null;
@@ -34,13 +34,13 @@ export function RankingsTab({
   nudgedToday, onNudge, myRank, footerUserInData, footerMyPts, footerMyInitials, profile,
 }: Props) {
   const { width, fontScale } = useWindowDimensions();
-  // Large fonts: points and buttons move to a second line, so the name gets the full width.
-  const stacked = width / fontScale < 320;
+  const footerStacked = stackRankRow(width, fontScale);
 
   function renderRow({ item, index }: { item: LeaderboardEntry; index: number }) {
     const rank = index + 1;
     const isMe = item.id === userId;
     const isFollowing = following.has(item.id);
+    const stacked = stackRankRow(width, fontScale, tab !== 'friends' && !isMe);
 
     return (
       <View style={[
@@ -56,7 +56,7 @@ export function RankingsTab({
           <Text style={[s.avatarText, isMe && { color: C.primary }]} maxFontSizeMultiplier={1.3}>{getInitials(item.full_name ?? item.username)}</Text>
         </View>
         <View style={s.info}>
-          <Text style={s.name} numberOfLines={stacked ? 2 : 1}>
+          <Text style={s.name} numberOfLines={2}>
             {item.full_name ?? item.username}{isMe ? '  (you)' : ''}
           </Text>
           <Text style={s.username} numberOfLines={stacked ? 1 : undefined} adjustsFontSizeToFit={stacked}>@{item.username}</Text>
@@ -107,18 +107,18 @@ export function RankingsTab({
         !footerUserInData && myRank !== null && profile ? (
           <View style={s.pinnedFooter}>
             <Text style={s.pinnedLabel}>YOUR POSITION</Text>
-            <View style={[s.row, stacked && s.rowStacked, s.rowMe]}>
+            <View style={[s.row, footerStacked && s.rowStacked, s.rowMe]}>
               <Text style={[s.rank, { color: C.primary }]} numberOfLines={1}>#{myRank}</Text>
               <View style={[s.avatar, s.avatarMe]}>
                 <Text style={[s.avatarText, { color: C.primary }]} maxFontSizeMultiplier={1.3}>{footerMyInitials}</Text>
               </View>
               <View style={s.info}>
-                <Text style={s.name} numberOfLines={stacked ? 2 : 1}>
+                <Text style={s.name} numberOfLines={2}>
                   {profile.full_name ?? profile.username} (you)
                 </Text>
-                <Text style={s.username} numberOfLines={stacked ? 1 : undefined} adjustsFontSizeToFit={stacked}>@{profile.username}</Text>
+                <Text style={s.username} numberOfLines={footerStacked ? 1 : undefined} adjustsFontSizeToFit={footerStacked}>@{profile.username}</Text>
               </View>
-              <View style={[s.ptsBadge, stacked && s.actionsStacked]}>
+              <View style={[s.ptsBadge, footerStacked && s.actionsStacked]}>
                 <Text style={[s.pts, { color: C.primary }]}>{footerMyPts.toLocaleString()}</Text>
                 <Text style={s.ptsLabel}>pts</Text>
               </View>
