@@ -272,7 +272,8 @@ export default function ProfileScreen() {
           ].map(({ label, value }) => (
             <View key={label} style={s.statCard}>
               <Text style={s.statValue}>{value}</Text>
-              <Text style={s.statLabel}>{label}</Text>
+              {/* Two lines break between words; the cap keeps "Challenges" (about 89 dp) within a 99 dp third of a 360 dp phone */}
+              <Text style={s.statLabel} numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={1.5}>{label}</Text>
             </View>
           ))}
         </View>

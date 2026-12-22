@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, StyleSheet } from 'react-native';
+import { Alert, ScrollView, Share, StyleSheet, Text } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import ChallengeDetailScreen from '../screens/ChallengeDetailScreen';
@@ -16,9 +16,12 @@ const mockTomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10
 const mockCompetitive = {
   id: 'race', name: 'Weekend Movers', status: 'active', is_public: true, is_global: false,
   start_date: '2020-01-01', end_date: '2099-01-01', scoring_modes: ['workouts'], renewal_type: 'none',
-  challenge_participants: [{ count: 3 }], max_participants: 20,
+  challenge_participants: [{ count: 3 }], max_participants: 20, invite_code: 'RACE42',
 };
 const mockDetail = jest.fn();
+let mockUserId = 'Alex';
+let mockMine: object = { rank: 1, score: 30 };
+let mockRows: object[] = [];
 const mockRanked = ['Alex', 'Jamie', 'Sam'].map((name, index) => ({
   id: String(index), user_id: name, rank: index + 1, score: 30 - index * 7,
   profile: { full_name: name, username: name.toLowerCase() },
@@ -33,9 +36,9 @@ jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
 }));
 jest.mock('react-native-view-shot', () => () => null);
-jest.mock('expo-sharing', () => ({}));
+jest.mock('expo-sharing', () => ({ isAvailableAsync: async () => false }));
 jest.mock('../hooks/useAuth', () => ({
-  useAuth: () => ({ profile: { id: 'Alex' } }),
+  useAuth: () => ({ profile: { id: mockUserId, username: mockUserId.toLowerCase() } }),
 }));
 jest.mock('../hooks/useWorkoutFeed', () => ({
   useWorkoutFeed: () => ({ feed: [], fetchFeed: mockRefresh }),
@@ -55,15 +58,15 @@ jest.mock('../lib/supabase', () => ({
         in: () => query,
         order: () => query,
         range: () => query,
-        maybeSingle: async () => ({ data: mockRanked[0] }),
+        maybeSingle: async () => ({ data: mockMine }),
         single: mockDetail,
         then: (resolve: (value: object) => void) => Promise.resolve({
           data: table === 'challenge_participants'
-            ? mockRanked
+            ? mockRows
             : [mockCompetitive,
               { ...mockCompetitive, id: 'mission', name: 'Daily Walk', is_global: true, renewal_type: 'daily', start_date: mockToday, end_date: mockToday },
               { ...mockCompetitive, id: 'weekly', name: 'Weekly Steps', is_global: true, renewal_type: 'weekly', start_date: mockTomorrow }],
-          count: mockRanked.length, error: null,
+          count: table === 'challenge_participants' ? mockRows.length : 3, error: null,
         }).then(resolve),
       };
       return query;
@@ -82,6 +85,9 @@ function renderScreen(component: React.ReactNode) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUserId = 'Alex';
+  mockMine = { rank: 1, score: 30 };
+  mockRows = mockRanked;
   mockDetail.mockResolvedValue({ data: mockCompetitive, error: null });
 });
 
@@ -120,10 +126,51 @@ it('gives first place gold and the tallest podium tier, with silver and bronze b
   }
 }, 20000);
 
+it('keeps all four challenge tabs on screen as an icon over one word', async () => {
+  renderScreen(<ChallengeDetailScreen />);
+  await act(async () => {});
+  for (const name of ['Ranks', 'Feed', 'Banter', 'Info']) {
+    const label = within(screen.getByRole('tab', { name })).getByText(new RegExp(`${name}$`));
+    expect(label.props).toMatchObject({ numberOfLines: 2, adjustsFontSizeToFit: true });
+    expect(label.props.children).toMatch(new RegExp(`\\n${name}$`));
+  }
+}, 20000);
+
+it('shows the podium position as your rank before the database has ranked you', async () => {
+  mockUserId = 'Sam';
+  mockMine = { rank: null, score: 0 };
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  try {
+    renderScreen(<ChallengeDetailScreen />);
+    await act(async () => {});
+    expect(screen.getByText('YOUR RANK')).toBeTruthy();
+    // Once on the podium, once on the rank card.
+    expect(screen.getAllByText('#3')).toHaveLength(2);
+    expect(screen.queryByText('#–')).toBeNull();
+    expect(screen.queryByText('RACE42')).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByText('📤 Share my rank')); });
+    expect(share).toHaveBeenCalledWith({ message: expect.stringContaining("I'm #3 in \"Weekend Movers\"") });
+  } finally { share.mockRestore(); }
+});
+
+it('shows the invite code on the leaderboard while you are the only participant', async () => {
+  mockRows = mockRanked.slice(0, 1);
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  try {
+    renderScreen(<ChallengeDetailScreen />);
+    await act(async () => {});
+    expect(screen.getByText('WAITING FOR FRIENDS')).toBeTruthy();
+    expect(screen.getByText('RACE42')).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByRole('button', { name: '📤 Share invite code' })); });
+    expect(share).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('RACE42') }));
+  } finally { share.mockRestore(); }
+});
+
 it('loads public community and official challenges together and opens the joined challenge', async () => {
   const joinPublic = jest.fn().mockResolvedValue({ error: null });
-  renderScreen(<DiscoverChallengesScreen myChallenges={[]} joinPublic={joinPublic} />);
+  renderScreen(<DiscoverChallengesScreen header={<Text accessibilityRole="header">Challenges</Text>} myChallenges={[]} joinPublic={joinPublic} />);
   const action = await screen.findByRole('button', { name: 'Join Weekend Movers' });
+  expect(within(screen.UNSAFE_getByType(ScrollView)).getByRole('header', { name: 'Challenges' })).toBeTruthy();
   expect(mockFilters).toHaveBeenCalledWith('is_public', true);
   expect(screen.getByRole('header', { name: 'Daily missions' })).toBeTruthy();
   expect(screen.getByRole('header', { name: 'Weekly challenges' })).toBeTruthy();

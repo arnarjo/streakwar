@@ -99,7 +99,7 @@ export default function ChallengeDetailScreen() {
     if (!canShare) {
       // Fallback to text share if image sharing not available
       await Share.share({
-        message: `I'm #${myParticipant.rank ?? '?'} in "${challenge.name}" with ${myParticipant.score} points on StreakWar! 💪`,
+        message: `I'm ${myRank ? `#${myRank} in` : 'competing in'} "${challenge.name}" with ${myParticipant.score} points on StreakWar! 💪`,
       });
       return;
     }
@@ -148,6 +148,9 @@ export default function ChallengeDetailScreen() {
   const page = board?.number ?? 0;
   const podium = page === 0 ? participants.slice(0, 3) : [];
   const rest = participants.slice(podium.length);
+  // DB rank stays null until the first points, so prefer the position the podium and list show.
+  const myIndex = participants.findIndex(p => p.user_id === profile?.id);
+  const myRank = myIndex >= 0 ? page * STANDINGS_PAGE_SIZE + myIndex + 1 : myParticipant?.rank ?? null;
 
 
   return (
@@ -165,21 +168,26 @@ export default function ChallengeDetailScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Tabs */}
+      {/* Icon above a one-word label keeps all four tabs on screen at large font sizes */}
       <View style={s.tabs}>
-        {(['leaderboard', 'feed', 'banter', 'info'] as Tab[]).map(t => (
-          <TouchableOpacity
-            key={t}
-            style={[s.tab, tab === t && s.tabActive]}
-            onPress={() => setTab(t)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === t }}
-          >
-            <Text style={[s.tabText, tab === t && s.tabTextActive]}>
-              {t === 'leaderboard' ? (cooperativeGoal ? 'Progress' : '🏆 Leaderboard') : t === 'feed' ? '📸 Feed' : t === 'banter' ? '💬 Banter' : 'ℹ️ Info'}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        {(['leaderboard', 'feed', 'banter', 'info'] as Tab[]).map(t => {
+          const [icon, label] = t === 'leaderboard' ? (cooperativeGoal ? ['🤝', 'Progress'] : ['🏆', 'Ranks'])
+            : t === 'feed' ? ['📸', 'Feed'] : t === 'banter' ? ['💬', 'Banter'] : ['ℹ️', 'Info'];
+          return (
+            <TouchableOpacity
+              key={t}
+              style={[s.tab, tab === t && s.tabActive]}
+              onPress={() => setTab(t)}
+              accessibilityRole="tab"
+              accessibilityLabel={label}
+              accessibilityState={{ selected: tab === t }}
+            >
+              <Text style={[s.tabText, tab === t && s.tabTextActive]} numberOfLines={2} adjustsFontSizeToFit maxFontSizeMultiplier={1.6}>
+                {`${icon}\n${label}`}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       {/* Leaderboard tab */}
@@ -224,7 +232,7 @@ export default function ChallengeDetailScreen() {
                 <View style={s.myRankCard}>
                   <Text style={s.myRankLabel}>YOUR RANK</Text>
                   <View style={s.myRankRow}>
-                    <Text style={s.myRankNum}>#{myParticipant.rank ?? '–'}</Text>
+                    <Text style={myRank ? s.myRankNum : s.myRankPending}>{myRank ? `#${myRank}` : 'Not ranked yet'}</Text>
                     <Text style={s.myRankScore}>{myParticipant.score} pts</Text>
                     <TouchableOpacity style={s.logWorkoutBtn} onPress={() => navigation.navigate('LogWorkout', { challengeId })}>
                       <Text style={s.logWorkoutBtnText}>+ Log Workout</Text>
@@ -239,6 +247,18 @@ export default function ChallengeDetailScreen() {
                     <Text style={s.shareRankBtnText}>
                       {sharingCard ? '...' : '📤 Share my rank'}
                     </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* Alone in the challenge (e.g. just created it): show the code friends need */}
+              {board?.total === 1 && (
+                <View style={[s.infoCard, s.waitingCard]}>
+                  <Text style={s.infoLabel}>WAITING FOR FRIENDS</Text>
+                  <Text style={s.infoValue}>Friends join with this invite code:</Text>
+                  <Text style={s.inviteCode} numberOfLines={1} adjustsFontSizeToFit selectable>{challenge.invite_code}</Text>
+                  <TouchableOpacity style={s.shareCardBtn} onPress={shareInvite} accessibilityRole="button">
+                    <Text style={s.shareCardBtnText}>📤 Share invite code</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -429,7 +449,7 @@ export default function ChallengeDetailScreen() {
 
               <View style={s.infoCard}>
                 <Text style={s.infoLabel}>INVITE CODE</Text>
-                <Text style={[s.infoValue, { fontSize: 20, fontWeight: '800', letterSpacing: 4, color: C.primary }]}>
+                <Text style={s.inviteCode} numberOfLines={1} adjustsFontSizeToFit selectable>
                   {challenge.invite_code}
                 </Text>
               </View>
@@ -452,7 +472,7 @@ export default function ChallengeDetailScreen() {
           <ShareCard
             challengeName={challenge.name}
             renewalType={challenge.renewal_type ?? 'none'}
-            rank={myParticipant.rank}
+            rank={myRank}
             score={myParticipant.score}
             username={profile.username}
           />
@@ -488,12 +508,14 @@ const s = StyleSheet.create({
   tab: {
     flex: 1,
     paddingVertical: 8,
+    paddingHorizontal: 4,
     alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.05)',
   },
   tabActive: { backgroundColor: C.primary + '20', borderWidth: 1, borderColor: C.primary + '40' },
-  tabText: { fontSize: 12, color: C.muted, fontWeight: '600', fontFamily: F.medium },
+  tabText: { fontSize: 12, color: C.muted, fontWeight: '600', fontFamily: F.medium, textAlign: 'center' },
   tabTextActive: { color: C.primary },
 
   list: { paddingHorizontal: 16, paddingBottom: 100 },
@@ -512,6 +534,7 @@ const s = StyleSheet.create({
   myRankLabel: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.primary, letterSpacing: 1 },
   myRankRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   myRankNum: { fontSize: 24, fontWeight: '900', fontFamily: F.disp, color: C.primary },
+  myRankPending: { fontSize: 14, fontFamily: F.bold, color: C.primary },
   myRankScore: { fontSize: 16, fontWeight: '600', fontFamily: F.medium, color: C.text, flex: 1 },
   logWorkoutBtn: {
     backgroundColor: C.primary,
@@ -599,6 +622,8 @@ const s = StyleSheet.create({
   },
   infoLabel: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.5 },
   infoValue: { fontSize: 14, color: C.text, lineHeight: 20 },
+  inviteCode: { fontSize: 20, fontWeight: '800', letterSpacing: 4, color: C.primary },
+  waitingCard: { marginBottom: 16, gap: 8 },
   shareCardBtn: {
     backgroundColor: C.primary,
     borderRadius: 14,

@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity,
   StatusBar, TextInput, Alert, Modal, KeyboardAvoidingView, Platform, Share, ScrollView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { CompositeNavigationProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
@@ -45,6 +45,11 @@ export default function ChallengesScreen() {
   const [quickName, setQuickName] = useState('');
   const [quickCreating, setQuickCreating] = useState(false);
   const [quickChallenge, setQuickChallenge] = useState<FitnessChallenge | null>(null);
+  const [sheetTyping, setSheetTyping] = useState(false);
+  const { top } = useSafeAreaInsets();
+  // An Android modal gets no usable keyboard events, so the sheet moves to the top while its field is focused.
+  const raisedSheet = Platform.OS === 'android' && sheetTyping && { justifyContent: 'flex-start' as const, paddingTop: top };
+  useEffect(() => { if (!quickModalOpen && !joinModalOpen) setSheetTyping(false); }, [quickModalOpen, joinModalOpen]);
   const quickChallengeName = quickName.trim() || (quickMode === 'together' ? '7-Day Team Goal' : '7-Day Challenge');
 
   const activeCount = myChallenges.filter(c => c.created_by === profile?.id && (c.status === 'active' || c.status === 'upcoming')).length;
@@ -128,10 +133,9 @@ export default function ChallengesScreen() {
     setQuickChallenge(null);
   }
 
-  return (
-    <SafeAreaView style={s.container} edges={['top']}>
-      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
-
+  // The header scrolls with the list, so a small screen at a large font still shows more than one challenge.
+  const header = (
+    <>
       <View style={s.header}>
         <Text style={s.title} accessibilityRole="header">Challenges</Text>
         <View style={s.headerBtns}>
@@ -143,7 +147,6 @@ export default function ChallengesScreen() {
           </TouchableOpacity>
         </View>
       </View>
-
       <TouchableOpacity style={s.quickBanner} onPress={handleQuickBanner} activeOpacity={0.8} accessibilityRole="button">
         <View style={{ flex: 1 }}>
           <Text style={s.quickBannerTitle}>Challenge a friend</Text>
@@ -151,7 +154,6 @@ export default function ChallengesScreen() {
         </View>
         <Text style={s.quickBannerArrow}>→</Text>
       </TouchableOpacity>
-
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabScroller} contentContainerStyle={s.tabs}>
         {(Object.keys(TAB_LABELS) as Tab[]).map(t => (
           <TouchableOpacity key={t} style={[s.tab, tab === t && s.tabActive]} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
@@ -159,9 +161,17 @@ export default function ChallengesScreen() {
           </TouchableOpacity>
         ))}
       </ScrollView>
+    </>
+  );
+
+  return (
+    <SafeAreaView style={s.container} edges={['top']}>
+      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
 
       {tab !== 'discover' ? (
         <FlatList
+          ListHeaderComponent={header}
+          ListHeaderComponentStyle={s.listHeader}
           data={filtered}
           keyExtractor={c => c.id}
           contentContainerStyle={s.list}
@@ -196,6 +206,7 @@ export default function ChallengesScreen() {
         />
       ) : (
         <DiscoverChallengesScreen
+          header={header}
           myChallenges={myChallenges}
           joinPublic={joinPublic}
         />
@@ -203,16 +214,16 @@ export default function ChallengesScreen() {
 
       {/* Friend challenge */}
       <Modal visible={quickModalOpen} onRequestClose={closeQuickModal} animationType="slide" presentationStyle="pageSheet" transparent>
-        <View style={s.modalOverlay}>
+        <View style={[s.modalOverlay, !quickChallenge && raisedSheet]}>
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-            <View style={s.modalSheet}>
-              <View style={s.modalHandle} />
+            <View style={[s.modalSheet, !quickChallenge && raisedSheet && s.modalSheetRaised]}>
+              {!(raisedSheet && !quickChallenge) && <View style={s.modalHandle} />}
               {quickChallenge ? (
                 <>
                   <Text style={s.modalTitle}>Challenge created</Text>
                   <Text style={s.modalSub}>Share this code with your friend</Text>
                   <View style={s.inviteCodeBox}>
-                    <Text style={s.inviteCode}>{quickChallenge.invite_code}</Text>
+                    <Text style={s.inviteCode} numberOfLines={1} adjustsFontSizeToFit>{quickChallenge.invite_code}</Text>
                   </View>
                   <TouchableOpacity style={s.joinConfirmBtn} onPress={handleShareCode}>
                     <Text style={s.joinConfirmBtnText}>Share invite code</Text>
@@ -254,6 +265,8 @@ export default function ChallengesScreen() {
                     placeholderTextColor={C.muted}
                     value={quickName}
                     onChangeText={setQuickName}
+                    onFocus={() => setSheetTyping(true)}
+                    onBlur={() => setSheetTyping(false)}
                     autoCorrect={false}
                     maxLength={60}
                   />
@@ -286,10 +299,10 @@ export default function ChallengesScreen() {
       />
 
       <Modal visible={joinModalOpen} onRequestClose={() => setJoinModalOpen(false)} animationType="slide" presentationStyle="pageSheet" transparent>
-        <View style={s.modalOverlay}>
+        <View style={[s.modalOverlay, raisedSheet]}>
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-            <View style={s.modalSheet}>
-              <View style={s.modalHandle} />
+            <View style={[s.modalSheet, raisedSheet && s.modalSheetRaised]}>
+              {!raisedSheet && <View style={s.modalHandle} />}
               <Text style={s.modalTitle}>Join with a code</Text>
               <Text style={s.modalSub}>Enter the 8- or 12-character invite code.</Text>
               <TextInput
@@ -298,6 +311,8 @@ export default function ChallengesScreen() {
                 placeholderTextColor={C.muted}
                 value={code}
                 onChangeText={t => setCode(t.toUpperCase())}
+                onFocus={() => setSheetTyping(true)}
+                onBlur={() => setSheetTyping(false)}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 maxLength={12}
@@ -339,6 +354,7 @@ const s = StyleSheet.create({
   tabText: { fontSize: 13, color: C.muted, fontFamily: F.medium },
   tabTextActive: { color: C.text, fontFamily: F.bold },
   list: { paddingHorizontal: 20, paddingBottom: 32 },
+  listHeader: { marginHorizontal: -20 },
   empty: { alignItems: 'flex-start', padding: 17, gap: 4, borderRadius: 15, borderWidth: 1, borderColor: C.border, backgroundColor: C.card },
   emptyTitle: { fontSize: 16, fontFamily: F.bold, color: C.text },
   emptyBtn: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },
@@ -348,6 +364,8 @@ const s = StyleSheet.create({
   emptyPrimaryText: { color: C.onPrimary, fontFamily: F.bold, fontSize: 14 },
   modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
   modalSheet: { backgroundColor: C.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40, gap: 12 },
+  // Without the handle and top padding the Create button stays clear of the keyboard on a Nexus 5 at font 1.3.
+  modalSheetRaised: { borderRadius: 24, marginHorizontal: 8, paddingTop: 12, paddingBottom: 24 },
   modalHandle: { width: 36, height: 4, backgroundColor: C.border, borderRadius: 2, alignSelf: 'center', marginBottom: 8 },
   modalTitle: { fontSize: 20, fontWeight: '800', fontFamily: F.disp, color: C.text },
   modalSub: { fontSize: 14, color: C.muted },

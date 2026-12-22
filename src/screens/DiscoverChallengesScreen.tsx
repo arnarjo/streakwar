@@ -12,6 +12,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
 type Props = {
+  header?: React.ReactNode;
   myChallenges: FitnessChallenge[];
   joinPublic: (challengeId: string) => Promise<{ error: string | null }>;
 };
@@ -60,7 +61,7 @@ function timingLabel(startDate: string, endDate: string) {
   return daysLeft === 1 ? 'Last day' : `${daysLeft} days left`;
 }
 
-export default function DiscoverChallengesScreen({ myChallenges, joinPublic }: Props) {
+export default function DiscoverChallengesScreen({ header, myChallenges, joinPublic }: Props) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const [challenges, setChallenges] = useState<FitnessChallenge[]>([]);
@@ -173,6 +174,7 @@ export default function DiscoverChallengesScreen({ myChallenges, joinPublic }: P
       contentContainerStyle={{ paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={C.primary} />}
     >
+      {header}
       {challenges.length === 0 && !loading && (
         <View style={s.empty}>
           <Text style={s.emptyEmoji}>{loadError ? '⚠️' : '🔍'}</Text>

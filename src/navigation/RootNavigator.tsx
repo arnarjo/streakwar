@@ -2,7 +2,7 @@ import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle } from 'react-native-svg';
 import { useAuth } from '../hooks/useAuth';
@@ -113,7 +113,12 @@ function MainTabs() {
           paddingTop: 5,
           paddingBottom: Math.max(bottom, 7),
         },
-        tabBarLabelStyle:  { marginBottom: 2, fontSize: 11, fontFamily: F.medium },
+        // Capped scaling keeps all four labels the same size; shrinking only covers very narrow phones.
+        tabBarLabel: ({ color, children }) => (
+          <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2} style={{ color, marginBottom: 2, fontSize: 11, fontFamily: F.medium }}>
+            {children}
+          </Text>
+        ),
         tabBarItemStyle:   { paddingVertical: 4 },
         tabBarActiveTintColor:   C.primary,
         tabBarInactiveTintColor: C.muted,

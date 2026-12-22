@@ -1,5 +1,5 @@
 import { SocialSignInButtons } from '../../components/SocialSignInButtons';
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ScrollView, Alert,
@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { useAuth } from '../../hooks/useAuth';
+import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import { C, F } from '../../theme';
 
 type Props = { navigation: NativeStackNavigationProp<RootStackParamList, 'Signup'> };
@@ -29,6 +30,12 @@ export default function SignupScreen({ navigation }: Props) {
   const [errors, setErrors] = useState<FormErrors>({});
   const [step, setStep] = useState<1 | 2>(1);
   const shakeAnim = useRef(new Animated.Value(0)).current;
+  const scrollRef = useRef<ScrollView>(null);
+  const usernameRef = useRef<TextInput>(null);
+  const keyboardInset = useKeyboardInset();
+
+  // Each step starts at its heading; the ScrollView would otherwise keep step 1's offset.
+  useEffect(() => { scrollRef.current?.scrollTo({ y: 0, animated: false }); }, [step]);
 
   async function handleSocialSignIn(provider: 'google' | 'facebook') {
     setSocialLoading(provider);
@@ -116,8 +123,15 @@ export default function SignupScreen({ navigation }: Props) {
   return (
     <SafeAreaView style={s.container}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, paddingBottom: keyboardInset }}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={s.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          // While Username is typed in, keep Username and Next, the end of step 1, above the keyboard.
+          onLayout={() => { if (step === 1 && usernameRef.current?.isFocused()) scrollRef.current?.scrollToEnd(); }}
+        >
 
           <TouchableOpacity style={s.backBtn} onPress={() => step === 2 ? setStep(1) : navigation.goBack()}>
             <Text style={s.backText}>← Back</Text>
@@ -167,6 +181,8 @@ export default function SignupScreen({ navigation }: Props) {
                   <View style={s.prefixRow}>
                     <View style={s.prefixBox}><Text style={s.prefixText}>@</Text></View>
                     <TextInput
+                      ref={usernameRef}
+                      onFocus={() => scrollRef.current?.scrollToEnd()}
                       style={[s.input, s.prefixInput, errors.username && s.inputError]}
                       placeholder="jane.smith"
                       placeholderTextColor={C.muted}
@@ -205,10 +221,12 @@ export default function SignupScreen({ navigation }: Props) {
 
                 <View style={s.inputGroup}>
                   <Text style={s.label}>PASSWORD</Text>
+                  {/* Above the field: the keyboard covers whatever is below it while typing. */}
+                  <Text style={s.hint}>At least 8 characters, with a capital letter, a lowercase letter, a number and a symbol like ! or ?</Text>
                   <View style={s.passwordRow}>
                     <TextInput
                       style={[s.input, s.passwordInput, errors.password && s.inputError]}
-                      placeholder="8+ chars, A-Z, 0-9, !@#..."
+                      placeholder="Create a password"
                       placeholderTextColor={C.muted}
                       value={password}
                       onChangeText={t => { setPassword(t); setErrors(e => ({ ...e, password: undefined })); }}
@@ -285,6 +303,7 @@ const s = StyleSheet.create({
   subtitle: { fontSize: 14, color: C.muted, marginBottom: 28, lineHeight: 20 },
   inputGroup: { marginBottom: 18 },
   label: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.5, marginBottom: 8 },
+  hint: { color: C.muted, fontSize: 13, lineHeight: 18, marginBottom: 8 },
   input: { backgroundColor: C.bg, borderWidth: 1, borderColor: C.borderAlt, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, color: C.text, fontSize: 15, flex: 1 },
   inputError: { borderColor: C.error },
   inputSuccess: { borderColor: C.success },

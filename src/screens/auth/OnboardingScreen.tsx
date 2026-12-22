@@ -1,17 +1,21 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Image, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { C, F } from '../../theme';
 
 type Props = { navigation: NativeStackNavigationProp<RootStackParamList, 'Onboarding'> };
+const MIN_PHOTO = 96;
 
 export default function OnboardingScreen({ navigation }: Props) {
-  const { height, fontScale } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  // In very short windows or with large type, keep both actions reachable by scrolling.
-  const scrollActions = height - insets.top - insets.bottom < 280 * fontScale;
+  const { width, height, fontScale } = useWindowDimensions();
+  // The photo gives up height first so the title and subtitle stay visible on small screens with large type.
+  // If only a sliver of photo would fit, drop it and scroll instead (keyed to the window so rotation re-checks).
+  const size = `${width}x${height}@${fontScale}`;
+  const [scrollAt, setScrollAt] = useState('');
+  const scroll = scrollAt === size;
+  const photoHeight = Math.min(350, (Math.min(width, 508) - 48) / 1.06);
   const actions = (
     <View style={s.actions}>
       <TouchableOpacity
@@ -35,35 +39,40 @@ export default function OnboardingScreen({ navigation }: Props) {
     </View>
   );
 
+  const content = (
+    <>
+      <Text style={s.brand}>STREAK<Text style={s.brandAccent}>WAR</Text></Text>
+      {!scroll && (
+        <Image
+          source={require('../../../assets/streakwar-welcome.jpg')}
+          style={[s.photo, { height: photoHeight }]}
+          resizeMode="cover"
+          accessible={false}
+          onLayout={e => { if (e.nativeEvent.layout.height < MIN_PHOTO) setScrollAt(size); }}
+        />
+      )}
+
+      <View style={s.intro}>
+        <Text style={s.title} accessibilityRole="header">Move together.</Text>
+        <Text style={s.subtitle}>
+          Challenge a friend, log the workouts you enjoy, and see your progress together.
+        </Text>
+      </View>
+
+      {actions}
+    </>
+  );
+
   return (
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
-      <View style={s.frame}>
-        <ScrollView
-          style={s.scroll}
-          contentContainerStyle={s.content}
-          bounces={false}
-          overScrollMode="never"
-        >
-          <Text style={s.brand}>STREAK<Text style={s.brandAccent}>WAR</Text></Text>
-          <Image
-            source={require('../../../assets/streakwar-welcome.jpg')}
-            style={s.photo}
-            resizeMode="cover"
-            accessible={false}
-          />
-
-          <View style={s.intro}>
-            <Text style={s.title} accessibilityRole="header">Move together.</Text>
-            <Text style={s.subtitle}>
-              Challenge a friend, log the workouts you enjoy, and see your progress together.
-            </Text>
-          </View>
-
-          {scrollActions && actions}
+      {scroll ? (
+        <ScrollView contentContainerStyle={[s.frame, s.grow]} bounces={false} overScrollMode="never">
+          {content}
         </ScrollView>
-        {!scrollActions && actions}
-      </View>
+      ) : (
+        <View style={[s.frame, s.fill]}>{content}</View>
+      )}
     </SafeAreaView>
   );
 }
@@ -71,14 +80,15 @@ export default function OnboardingScreen({ navigation }: Props) {
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
   frame: {
-    flex: 1, width: '100%', maxWidth: 508, alignSelf: 'center', justifyContent: 'center',
+    width: '100%', maxWidth: 508, alignSelf: 'center', justifyContent: 'center',
     paddingHorizontal: 24, paddingVertical: 16, gap: 22,
   },
-  scroll: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
-  content: { gap: 22 },
+  fill: { flex: 1 },
+  grow: { flexGrow: 1 },
   brand: { color: C.text, fontFamily: F.disp, fontSize: 16, letterSpacing: 2.1 },
   brandAccent: { color: C.primary },
-  photo: { width: '100%', height: undefined, aspectRatio: 1.06, maxHeight: 350, borderRadius: 22, backgroundColor: C.surface },
+  // flexShrink: only the photo gives way when the screen is short; cover crops instead of distorting.
+  photo: { width: '100%', flexShrink: 1, minHeight: 0, borderRadius: 22, backgroundColor: C.surface },
   intro: { gap: 8 },
   title: { color: C.text, fontFamily: F.disp, fontSize: 43, letterSpacing: -1.6 },
   subtitle: { color: C.muted, fontFamily: F.ui, fontSize: 16, lineHeight: 24, maxWidth: 360 },

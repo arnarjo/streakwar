@@ -1,6 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Dimensions, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
 import * as Linking from 'expo-linking';
@@ -73,6 +73,64 @@ beforeEach(() => {
   });
 });
 
+it('scrolls step 1 to Username and Next once Username has focus, not while Full name is typed in', () => {
+  render(
+    <SafeAreaProvider initialMetrics={{
+      frame: { x: 0, y: 0, width: 360, height: 640 },
+      insets: { top: 0, left: 0, bottom: 0, right: 0 },
+    }}>
+      <AuthProvider><SignupScreen navigation={{ navigate: jest.fn() } as never} /></AuthProvider>
+    </SafeAreaProvider>,
+  );
+  const scroll = screen.UNSAFE_getByType(ScrollView);
+  const scrollToEnd = jest.spyOn(scroll.instance, 'scrollToEnd');
+  const username = screen.UNSAFE_getAllByType(TextInput)[1];
+  const usernameFocused = jest.spyOn(username.instance, 'isFocused').mockReturnValue(false);
+  fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 300 } } });
+  expect(scrollToEnd).not.toHaveBeenCalled();
+
+  fireEvent(screen.getByPlaceholderText('jane.smith'), 'focus');
+  expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  usernameFocused.mockReturnValue(true);
+  fireEvent(scroll, 'layout', { nativeEvent: { layout: { height: 280 } } });
+  expect(scrollToEnd).toHaveBeenCalledTimes(2);
+});
+
+it('starts step 2 at its heading and keeps the form above the Android keyboard', () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'android');
+  const listeners: Record<string, (e: unknown) => void> = {};
+  const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, cb: (e: unknown) => void) => {
+    listeners[event] = cb;
+    return { remove: jest.fn() };
+  }) as never);
+  try {
+    render(
+      <SafeAreaProvider initialMetrics={{
+        frame: { x: 0, y: 0, width: 360, height: 640 },
+        insets: { top: 0, left: 0, bottom: 0, right: 0 },
+      }}>
+        <AuthProvider><SignupScreen navigation={{ navigate: jest.fn() } as never} /></AuthProvider>
+      </SafeAreaProvider>,
+    );
+    const form = () => StyleSheet.flatten(screen.UNSAFE_getByType(KeyboardAvoidingView).props.style);
+    act(() => listeners.keyboardDidShow({ endCoordinates: { height: 280, screenY: 640 } }));
+    expect(form().paddingBottom).toBe(280);
+    act(() => listeners.keyboardDidHide({ endCoordinates: { height: 0, screenY: 640 } }));
+    expect(form().paddingBottom).toBe(0);
+    // Android 11 reports the first keyboard before it is drawn: no height, less the navigation bar.
+    act(() => listeners.keyboardDidShow({ endCoordinates: { height: -48, screenY: 592 } }));
+    expect(form().paddingBottom).toBeCloseTo(Dimensions.get('window').height * 0.45);
+    act(() => listeners.keyboardDidHide({ endCoordinates: { height: 0, screenY: 640 } }));
+
+    const scrollTo = jest.spyOn(screen.UNSAFE_getByType(ScrollView).instance, 'scrollTo');
+    fireEvent.changeText(screen.getByPlaceholderText('Jane Smith'), 'Test Runner');
+    fireEvent.changeText(screen.getByPlaceholderText('jane.smith'), 'test.runner');
+    fireEvent.press(screen.getByText('Next →'));
+    expect(screen.getByPlaceholderText('you@example.com')).toBeTruthy();
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+  } finally { addListener.mockRestore(); os.restore(); }
+});
+
 it.each([true, false])('asks for email confirmation only when signup has no session (active session: %s)', async hasSession => {
   const signUp = supabase.auth.signUp as jest.Mock;
   signUp.mockResolvedValueOnce({ data: { session: hasSession ? session : null }, error: null });
@@ -91,7 +149,8 @@ it.each([true, false])('asks for email confirmation only when signup has no sess
     fireEvent.changeText(screen.getByPlaceholderText('jane.smith'), 'test.runner');
     fireEvent.press(screen.getByText('Next →'));
     fireEvent.changeText(screen.getByPlaceholderText('you@example.com'), 'runner@example.com');
-    fireEvent.changeText(screen.getByPlaceholderText('8+ chars, A-Z, 0-9, !@#...'), 'Example123!');
+    fireEvent.changeText(screen.getByPlaceholderText('Create a password'), 'Example123!');
+    expect(screen.getByText(/8 characters.*capital.*lowercase.*number.*symbol/)).toBeTruthy();
     fireEvent.changeText(screen.getByPlaceholderText('Repeat your password'), 'Example123!');
     await act(async () => { fireEvent.press(screen.getByText('Create account 🚀')); });
     expect(signUp).toHaveBeenCalledTimes(1);

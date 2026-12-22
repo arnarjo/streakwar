@@ -220,7 +220,7 @@ export default function CreateChallengeScreen() {
                       onPress={() => applyTemplate(t)}
                     >
                       <Text style={s.templateIcon}>{t.icon}</Text>
-                      <Text style={s.templateLabel}>{t.label}</Text>
+                      <Text style={s.templateLabel} numberOfLines={1} adjustsFontSizeToFit>{t.label}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
