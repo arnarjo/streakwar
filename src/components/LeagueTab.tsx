@@ -65,9 +65,9 @@ export function LeagueTab({ leagueMembers, myTier, loading, onRefresh, userId, n
             rank === 2 && s.rowSilver,
             rank === 3 && s.rowBronze,
           ]}>
-            <Text style={[s.rankText, { color: rankColor(rank) }]}>{medalOrRank(rank)}</Text>
+            <Text style={[s.rankText, { color: rankColor(rank) }]} numberOfLines={1}>{medalOrRank(rank)}</Text>
             <View style={s.avatar}>
-              <Text style={s.avatarText}>{avatarInitials}</Text>
+              <Text style={s.avatarText} maxFontSizeMultiplier={1.3}>{avatarInitials}</Text>
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.memberName} numberOfLines={1}>{name}{isMe ? ' (you)' : ''}</Text>
@@ -107,7 +107,7 @@ const s = StyleSheet.create({
   rowGold:        { borderLeftWidth: 3, borderLeftColor: C.gold },
   rowSilver:      { borderLeftWidth: 3, borderLeftColor: C.silver },
   rowBronze:      { borderLeftWidth: 3, borderLeftColor: C.bronze },
-  rankText:       { fontSize: 14, fontWeight: '800', fontFamily: F.disp, width: 32, textAlign: 'center' },
+  rankText:       { fontSize: 14, fontWeight: '800', fontFamily: F.disp, minWidth: 32, textAlign: 'center' },
   avatar:         { width: 36, height: 36, borderRadius: 18, backgroundColor: C.primary + '20', alignItems: 'center', justifyContent: 'center' },
   avatarText:     { fontSize: 13, fontWeight: '800', fontFamily: F.disp, color: C.primary },
   memberName:     { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text },

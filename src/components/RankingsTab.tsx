@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity, useWindowDimensions } from 'react-native';
 import type { LeaderboardEntry } from '../types/database';
 import { getInitials } from '../lib/utils';
 import { C, F } from '../theme';
@@ -33,6 +33,10 @@ export function RankingsTab({
   data, tab, loading, onRefresh, onBrowseMembers, userId, following, onFollow, onUnfollow,
   nudgedToday, onNudge, myRank, footerUserInData, footerMyPts, footerMyInitials, profile,
 }: Props) {
+  const { width, fontScale } = useWindowDimensions();
+  // Large fonts: points and buttons move to a second line, so the name gets the full width.
+  const stacked = width / fontScale < 320;
+
   function renderRow({ item, index }: { item: LeaderboardEntry; index: number }) {
     const rank = index + 1;
     const isMe = item.id === userId;
@@ -41,49 +45,52 @@ export function RankingsTab({
     return (
       <View style={[
         s.row,
+        stacked && s.rowStacked,
         isMe && s.rowMe,
         rank === 1 && s.rowGold,
         rank === 2 && s.rowSilver,
         rank === 3 && s.rowBronze,
       ]}>
-        <Text style={[s.rank, { color: rankColor(rank) }]}>{medalOrRank(rank)}</Text>
+        <Text style={[s.rank, { color: rankColor(rank) }]} numberOfLines={1}>{medalOrRank(rank)}</Text>
         <View style={[s.avatar, isMe && s.avatarMe]}>
-          <Text style={[s.avatarText, isMe && { color: C.primary }]}>{getInitials(item.full_name ?? item.username)}</Text>
+          <Text style={[s.avatarText, isMe && { color: C.primary }]} maxFontSizeMultiplier={1.3}>{getInitials(item.full_name ?? item.username)}</Text>
         </View>
         <View style={s.info}>
-          <Text style={s.name} numberOfLines={1}>
+          <Text style={s.name} numberOfLines={stacked ? 2 : 1}>
             {item.full_name ?? item.username}{isMe ? '  (you)' : ''}
           </Text>
-          <Text style={s.username}>@{item.username}</Text>
+          <Text style={s.username} numberOfLines={stacked ? 1 : undefined} adjustsFontSizeToFit={stacked}>@{item.username}</Text>
         </View>
-        <View style={s.ptsBadge}>
-          <Text style={s.pts}>{item.total_points.toLocaleString()}</Text>
-          <Text style={s.ptsLabel}>pts</Text>
+        <View style={[s.actions, stacked && s.actionsStacked]}>
+          <View style={s.ptsBadge}>
+            <Text style={s.pts}>{item.total_points.toLocaleString()}</Text>
+            <Text style={s.ptsLabel}>pts</Text>
+          </View>
+          {tab !== 'friends' && !isMe && (
+            <TouchableOpacity
+              style={[s.followBtn, isFollowing && s.followingBtn]}
+              onPress={() => isFollowing ? onUnfollow(item.id) : onFollow(item.id)}
+              activeOpacity={0.7}
+              accessibilityLabel={isFollowing ? `Unfollow ${item.full_name ?? item.username}` : `Follow ${item.full_name ?? item.username}`}
+              accessibilityRole="button"
+            >
+              <Text style={[s.followBtnText, isFollowing && s.followingBtnText]}>
+                {isFollowing ? '✓' : '+'}
+              </Text>
+            </TouchableOpacity>
+          )}
+          {!isMe && (
+            <TouchableOpacity
+              style={[s.nudgeBtn, nudgedToday.has(item.id) && s.nudgeBtnDone]}
+              onPress={() => onNudge(item.id, item.full_name ?? item.username)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={nudgedToday.has(item.id) ? 'Already nudged' : `Nudge ${item.full_name ?? item.username ?? 'this person'}`}
+            >
+              <Text style={s.nudgeBtnText}>{nudgedToday.has(item.id) ? '✓' : '💪'}</Text>
+            </TouchableOpacity>
+          )}
         </View>
-        {tab !== 'friends' && !isMe && (
-          <TouchableOpacity
-            style={[s.followBtn, isFollowing && s.followingBtn]}
-            onPress={() => isFollowing ? onUnfollow(item.id) : onFollow(item.id)}
-            activeOpacity={0.7}
-            accessibilityLabel={isFollowing ? `Unfollow ${item.full_name ?? item.username}` : `Follow ${item.full_name ?? item.username}`}
-            accessibilityRole="button"
-          >
-            <Text style={[s.followBtnText, isFollowing && s.followingBtnText]}>
-              {isFollowing ? '✓' : '+'}
-            </Text>
-          </TouchableOpacity>
-        )}
-        {!isMe && (
-          <TouchableOpacity
-            style={[s.nudgeBtn, nudgedToday.has(item.id) && s.nudgeBtnDone]}
-            onPress={() => onNudge(item.id, item.full_name ?? item.username)}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel={nudgedToday.has(item.id) ? 'Already nudged' : `Nudge ${item.full_name ?? item.username ?? 'this person'}`}
-          >
-            <Text style={s.nudgeBtnText}>{nudgedToday.has(item.id) ? '✓' : '💪'}</Text>
-          </TouchableOpacity>
-        )}
       </View>
     );
   }
@@ -100,18 +107,18 @@ export function RankingsTab({
         !footerUserInData && myRank !== null && profile ? (
           <View style={s.pinnedFooter}>
             <Text style={s.pinnedLabel}>YOUR POSITION</Text>
-            <View style={[s.row, s.rowMe]}>
-              <Text style={[s.rank, { color: C.primary }]}>#{myRank}</Text>
+            <View style={[s.row, stacked && s.rowStacked, s.rowMe]}>
+              <Text style={[s.rank, { color: C.primary }]} numberOfLines={1}>#{myRank}</Text>
               <View style={[s.avatar, s.avatarMe]}>
-                <Text style={[s.avatarText, { color: C.primary }]}>{footerMyInitials}</Text>
+                <Text style={[s.avatarText, { color: C.primary }]} maxFontSizeMultiplier={1.3}>{footerMyInitials}</Text>
               </View>
               <View style={s.info}>
-                <Text style={s.name} numberOfLines={1}>
+                <Text style={s.name} numberOfLines={stacked ? 2 : 1}>
                   {profile.full_name ?? profile.username} (you)
                 </Text>
-                <Text style={s.username}>@{profile.username}</Text>
+                <Text style={s.username} numberOfLines={stacked ? 1 : undefined} adjustsFontSizeToFit={stacked}>@{profile.username}</Text>
               </View>
-              <View style={s.ptsBadge}>
+              <View style={[s.ptsBadge, stacked && s.actionsStacked]}>
                 <Text style={[s.pts, { color: C.primary }]}>{footerMyPts.toLocaleString()}</Text>
                 <Text style={s.ptsLabel}>pts</Text>
               </View>
@@ -142,17 +149,20 @@ export function RankingsTab({
 const s = StyleSheet.create({
   list:             { paddingHorizontal: 16, paddingBottom: 100 },
   row:              { flexDirection: 'row', alignItems: 'center', backgroundColor: C.card, borderRadius: 14, borderWidth: 1, borderColor: C.border, padding: 12, marginBottom: 8, gap: 10 },
+  rowStacked:       { flexWrap: 'wrap' },
   rowMe:            { borderColor: C.primary + '50', backgroundColor: C.primary + '08' },
   rowGold:          { borderLeftWidth: 3, borderLeftColor: C.gold },
   rowSilver:        { borderLeftWidth: 3, borderLeftColor: C.silver },
   rowBronze:        { borderLeftWidth: 3, borderLeftColor: C.bronze },
-  rank:             { width: 30, fontSize: 13, fontWeight: '800', fontFamily: F.disp, textAlign: 'center' },
+  rank:             { minWidth: 30, fontSize: 13, fontWeight: '800', fontFamily: F.disp, textAlign: 'center' },
   avatar:           { width: 38, height: 38, borderRadius: 19, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' },
   avatarMe:         { backgroundColor: C.primary + '20', borderWidth: 1, borderColor: C.primary + '40' },
   avatarText:       { fontSize: 13, fontWeight: '800', fontFamily: F.disp, color: C.muted },
   info:             { flex: 1, minWidth: 0 },
   name:             { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text },
   username:         { fontSize: 11, color: C.muted, marginTop: 1 },
+  actions:          { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  actionsStacked:   { width: '100%', justifyContent: 'flex-end' },
   ptsBadge:         { alignItems: 'flex-end' },
   pts:              { fontSize: 16, fontWeight: '900', fontFamily: F.disp, color: C.text },
   ptsLabel:         { fontSize: 11, color: C.muted, fontWeight: '600', fontFamily: F.medium },
