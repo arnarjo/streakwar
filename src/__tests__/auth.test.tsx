@@ -1,6 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import React from 'react';
-import { Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { Alert, Dimensions, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
 import * as Linking from 'expo-linking';
@@ -117,6 +117,10 @@ it('starts step 2 at its heading and keeps the form above the Android keyboard',
     expect(form().paddingBottom).toBe(280);
     act(() => listeners.keyboardDidHide({ endCoordinates: { height: 0, screenY: 640 } }));
     expect(form().paddingBottom).toBe(0);
+    // Android 11 reports the first keyboard before it is drawn: no height, less the navigation bar.
+    act(() => listeners.keyboardDidShow({ endCoordinates: { height: -48, screenY: 592 } }));
+    expect(form().paddingBottom).toBeCloseTo(Dimensions.get('window').height * 0.45);
+    act(() => listeners.keyboardDidHide({ endCoordinates: { height: 0, screenY: 640 } }));
 
     const scrollTo = jest.spyOn(screen.UNSAFE_getByType(ScrollView).instance, 'scrollTo');
     fireEvent.changeText(screen.getByPlaceholderText('Jane Smith'), 'Test Runner');
