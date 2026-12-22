@@ -149,7 +149,8 @@ it.each([true, false])('asks for email confirmation only when signup has no sess
     fireEvent.changeText(screen.getByPlaceholderText('jane.smith'), 'test.runner');
     fireEvent.press(screen.getByText('Next →'));
     fireEvent.changeText(screen.getByPlaceholderText('you@example.com'), 'runner@example.com');
-    fireEvent.changeText(screen.getByPlaceholderText('8+ chars, A-Z, 0-9, !@#...'), 'Example123!');
+    fireEvent.changeText(screen.getByPlaceholderText('Create a password'), 'Example123!');
+    expect(screen.getByText(/8 characters.*capital.*lowercase.*number.*symbol/)).toBeTruthy();
     fireEvent.changeText(screen.getByPlaceholderText('Repeat your password'), 'Example123!');
     await act(async () => { fireEvent.press(screen.getByText('Create account 🚀')); });
     expect(signUp).toHaveBeenCalledTimes(1);

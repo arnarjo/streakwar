@@ -221,10 +221,12 @@ export default function SignupScreen({ navigation }: Props) {
 
                 <View style={s.inputGroup}>
                   <Text style={s.label}>PASSWORD</Text>
+                  {/* Above the field: the keyboard covers whatever is below it while typing. */}
+                  <Text style={s.hint}>At least 8 characters, with a capital letter, a lowercase letter, a number and a symbol like ! or ?</Text>
                   <View style={s.passwordRow}>
                     <TextInput
                       style={[s.input, s.passwordInput, errors.password && s.inputError]}
-                      placeholder="8+ chars, A-Z, 0-9, !@#..."
+                      placeholder="Create a password"
                       placeholderTextColor={C.muted}
                       value={password}
                       onChangeText={t => { setPassword(t); setErrors(e => ({ ...e, password: undefined })); }}
@@ -301,6 +303,7 @@ const s = StyleSheet.create({
   subtitle: { fontSize: 14, color: C.muted, marginBottom: 28, lineHeight: 20 },
   inputGroup: { marginBottom: 18 },
   label: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.5, marginBottom: 8 },
+  hint: { color: C.muted, fontSize: 13, lineHeight: 18, marginBottom: 8 },
   input: { backgroundColor: C.bg, borderWidth: 1, borderColor: C.borderAlt, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, color: C.text, fontSize: 15, flex: 1 },
   inputError: { borderColor: C.error },
   inputSuccess: { borderColor: C.success },
