@@ -216,6 +216,14 @@ it('creates an advanced challenge with zero backlog and presents only supported 
   })));
 });
 
+it.each(['Challenge a friend', 'Join with code'])('keeps the last button of the "%s" sheet above the navigation buttons', opener => {
+  render(<SafeAreaProvider initialMetrics={{ ...initialMetrics, insets: { ...initialMetrics.insets, bottom: 48 } }}><ChallengesScreen /></SafeAreaProvider>);
+  fireEvent.press(screen.getByText(opener));
+  let sheet = screen.getByText('Cancel').parent;
+  while (sheet && !StyleSheet.flatten(sheet.props.style)?.paddingBottom) sheet = sheet.parent;
+  expect(StyleSheet.flatten(sheet?.props.style).paddingBottom).toBe(48);
+});
+
 it('defaults to a seven-day shared goal and opens the created challenge', async () => {
   const today = new Date();
   mockCreateCooperativeChallenge.mockResolvedValue({
