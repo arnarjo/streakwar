@@ -9,6 +9,9 @@ import { toLocalDate } from '../lib/dateUtils';
 import type { FitnessChallenge } from '../types/database';
 
 const mockLogWorkout = jest.fn();
+const mockUpdateWorkout = jest.fn();
+const teamParams = { challengeId: 'friend-1', challengeName: 'Morning Movers', cooperativeGoal: 3 };
+let mockParams: object = teamParams;
 const mockGoBack = jest.fn();
 const mockPopTo = jest.fn();
 const mockRefreshProfile = jest.fn();
@@ -19,13 +22,13 @@ let mockChallenges: FitnessChallenge[] = [];
 
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ goBack: mockGoBack, popTo: mockPopTo }),
-  useRoute: () => ({ params: { challengeId: 'friend-1', challengeName: 'Morning Movers', cooperativeGoal: 3 } }),
+  useRoute: () => ({ params: mockParams }),
 }));
 jest.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ profile: { id: 'user-1' }, refreshProfile: mockRefreshProfile }),
 }));
 jest.mock('../hooks/useWorkoutFeed', () => ({
-  useWorkoutFeed: () => ({ logWorkout: mockLogWorkout }),
+  useWorkoutFeed: () => ({ logWorkout: mockLogWorkout, updateWorkout: mockUpdateWorkout }),
 }));
 jest.mock('../hooks/useFitnessChallenges', () => ({
   useFitnessChallenges: () => ({ myChallenges: mockChallenges }),
@@ -72,25 +75,57 @@ beforeEach(() => {
   mockRefreshStreak.mockResolvedValue(undefined);
   mockChallenges = [];
   mockLogWorkout.mockResolvedValue({ error: null });
+  mockUpdateWorkout.mockResolvedValue({ error: null });
+  mockParams = teamParams;
 });
 
-it('saves an activity-only workout and opens the selected team from the receipt', async () => {
+it('saves a short workout and opens the selected team from the receipt', async () => {
   renderLogWorkout();
   expect(screen.getByText('Shared with this challenge. Each date counts once.')).toBeTruthy();
   expect(screen.getByLabelText('Duration in minutes')).toBeTruthy();
   expect(screen.getByLabelText('Steps')).toBeTruthy();
   expect(screen.queryByPlaceholderText('5.0')).toBeNull();
   fireEvent.press(screen.getByText('Walk'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '5');
   fireEvent.press(screen.getByText('Save workout'));
   await waitFor(() => expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({
     activity_type: 'walk', cooperative: true, challenge_id: 'friend-1',
-    duration_minutes: null, imageUri: undefined,
+    duration_minutes: 5, imageUri: undefined,
   })));
   expect(await screen.findByText('2 of 3 active days toward your team goal.')).toBeTruthy();
   expect(screen.getByText('Today’s streak goal is still open.')).toBeTruthy();
   expect(scheduleStreakReminder).toHaveBeenCalledWith('user-1', 0, null, undefined);
   fireEvent.press(screen.getByRole('button', { name: 'View team progress' }));
   expect(mockPopTo).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'friend-1', challengeName: 'Morning Movers' });
+});
+
+it('asks for duration, steps or distance before a new workout can be saved', async () => {
+  renderLogWorkout();
+  expect(screen.getByText('Choose an activity to save.')).toBeTruthy();
+  fireEvent.press(screen.getByText('Walk'));
+  fireEvent.press(screen.getByText('Add details or a photo'));
+  fireEvent.changeText(screen.getByPlaceholderText('300'), '120');
+  expect(screen.getByText('Add duration, steps or distance to save.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Save workout' })).toBeDisabled();
+  fireEvent.press(screen.getByText('Save workout'));
+  expect(mockLogWorkout).not.toHaveBeenCalled();
+  fireEvent.changeText(screen.getByPlaceholderText('5.0'), '2');
+  expect(screen.queryByText('Add duration, steps or distance to save.')).toBeNull();
+  fireEvent.press(screen.getByText('Save workout'));
+  await waitFor(() => expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ distance_km: 2, calories: 120 })));
+});
+
+it('does not let an edit empty a workout', async () => {
+  mockParams = { editWorkout: { id: 'post-1', activity_type: 'run', duration_minutes: 30, workout_date: '2026-12-01' } };
+  renderLogWorkout();
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '');
+  expect(screen.getByText('Add duration, steps or distance to save.')).toBeTruthy();
+  fireEvent.press(screen.getByText('Save changes'));
+  expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  fireEvent.changeText(screen.getByLabelText('Steps'), '4000');
+  fireEvent.press(screen.getByText('Save changes'));
+  await waitFor(() => expect(mockUpdateWorkout).toHaveBeenCalledWith('post-1', expect.objectContaining({ duration_minutes: null, steps: 4000 })));
+  expect(await screen.findByText('Workout updated')).toBeTruthy();
 });
 
 it('shows the running time needed and confirms qualification before the workout is saved', async () => {
@@ -165,6 +200,7 @@ it('offers confirmation after an interrupted save before showing a receipt', asy
   mockLogWorkout.mockResolvedValueOnce({ error: 'Unconfirmed save', unconfirmed: true });
   renderLogWorkout();
   fireEvent.press(screen.getByText('Walk'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '5');
   fireEvent.press(screen.getByText('Save workout'));
   expect(await screen.findByText('Retry save')).toBeTruthy();
   expect(screen.queryByText('Workout saved')).toBeNull();
@@ -177,6 +213,7 @@ it('explains why a second workout on the same date does not add a team day', asy
   mockDayCount = 2;
   renderLogWorkout();
   fireEvent.press(screen.getByText('Walk'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '5');
   fireEvent.press(screen.getByText('Save workout'));
   expect(await screen.findByText('This date already counted. 2 of 3 active days toward your team goal.')).toBeTruthy();
   fireEvent.press(screen.getByText('Done'));
@@ -190,6 +227,7 @@ it('lets people keep a workout personal even if they are in an active team chall
   renderLogWorkout();
   fireEvent.press(screen.getByRole('button', { name: 'Personal workout' }));
   fireEvent.press(screen.getByText('Walk'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '5');
   fireEvent.press(screen.getByText('Save workout'));
   await screen.findByText('Workout saved');
   expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ challenge_id: null }));

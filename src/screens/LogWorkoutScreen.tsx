@@ -119,6 +119,11 @@ export default function LogWorkoutScreen() {
   const streakSecured = streak?.last_active_date === today;
   const durationVal = parseWorkoutNumber(duration);
   const stepsVal = parseWorkoutNumber(steps, true);
+  const distanceVal = parseWorkoutNumber(distance);
+  // Every saved workout earns a base point, so an empty one must not be saved.
+  const missing = !activityType ? 'Choose an activity to save.'
+    : durationVal === null && stepsVal === null && distanceVal === null ? 'Add duration, steps or distance to save.'
+    : '';
   const walking = activityType === 'walk' || activityType === 'ganga';
   const timeCounts = activityType !== 'ganga' && (durationVal ?? 0) >= STREAK_WORKOUT_MINUTES;
   const stepsCount = walking && (stepsVal ?? 0) >= STREAK_STEP_GOAL;
@@ -154,9 +159,8 @@ export default function LogWorkoutScreen() {
   }
 
   async function handleSave() {
-    if (!profile?.id || !activityType || saveInFlight.current) return;
+    if (!profile?.id || !activityType || missing || saveInFlight.current) return;
 
-    const distanceVal = parseWorkoutNumber(distance);
     const caloriesVal = parseWorkoutNumber(calories, true);
 
     if (durationVal !== null && (isNaN(durationVal) || durationVal <= 0)) {
@@ -548,13 +552,14 @@ export default function LogWorkoutScreen() {
 
         </ScrollView>)}
         <View style={s.footer}>
+          {!!missing && <Text style={s.destinationNote} accessibilityLiveRegion="polite">{missing}</Text>}
           <TouchableOpacity
-            style={[s.saveBigBtn, (saving || !activityType) && { opacity: 0.5 }]}
+            style={[s.saveBigBtn, (saving || !!missing) && { opacity: 0.5 }]}
             onPress={handleSave}
-            disabled={saving || !activityType}
+            disabled={saving || !!missing}
             activeOpacity={0.85}
             accessibilityRole="button"
-            accessibilityState={{ disabled: saving || !activityType, busy: saving }}
+            accessibilityState={{ disabled: saving || !!missing, busy: saving }}
           >
             {saving
               ? <ActivityIndicator color={C.onPrimary} accessibilityLabel="Saving workout" />
@@ -573,7 +578,7 @@ export default function LogWorkoutScreen() {
             <Text style={s.successTitle} accessibilityRole="header">{isEditMode ? 'Workout updated' : 'Workout saved'}</Text>
             {!isEditMode && (
               <Text style={s.successPoints}>
-                +{formatPts(calculatePoints({ steps: stepsVal, distance_km: parseWorkoutNumber(distance), duration_minutes: durationVal }))} to your total
+                +{formatPts(calculatePoints({ steps: stepsVal, distance_km: distanceVal, duration_minutes: durationVal }))} to your total
               </Text>
             )}
             {isToday && streakSecured && !!streak?.current_streak && (
@@ -776,7 +781,7 @@ const s = StyleSheet.create({
   timerUseBtnText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 14 },
   timerResetText: { color: C.muted, fontSize: 13, fontWeight: '600', fontFamily: F.medium },
 
-  footer: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border, paddingHorizontal: 20, paddingVertical: 10 },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border, paddingHorizontal: 20, paddingVertical: 10, gap: 8 },
   saveBigBtn: {
     backgroundColor: C.primary,
     borderRadius: 14,
