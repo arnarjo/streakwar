@@ -13,7 +13,7 @@ import type { WorkoutPost } from '../types/database';
 
 export type RootStackParamList = {
   Main:            undefined;
-  ChallengeDetail: { challengeId: string };
+  ChallengeDetail: { challengeId: string; justJoined?: boolean };
   CreateChallenge: undefined;
   LogWorkout:      {
     challengeId?: string;

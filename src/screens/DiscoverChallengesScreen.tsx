@@ -105,7 +105,7 @@ export default function DiscoverChallengesScreen({ header, myChallenges, joinPub
     try {
       const { error } = await joinPublic(challenge.id);
       if (error) Alert.alert('Could not join', error);
-      else navigation.navigate('ChallengeDetail', { challengeId: challenge.id });
+      else navigation.navigate('ChallengeDetail', { challengeId: challenge.id, justJoined: true });
     } catch {
       Alert.alert('Could not confirm membership', 'Check your challenges before trying again.');
     } finally {

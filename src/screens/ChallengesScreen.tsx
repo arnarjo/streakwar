@@ -77,7 +77,7 @@ export default function ChallengesScreen() {
       } else if (challenge) {
         setJoinModalOpen(false);
         setCode('');
-        navigation.navigate('ChallengeDetail', { challengeId: challenge.id });
+        navigation.navigate('ChallengeDetail', { challengeId: challenge.id, justJoined: true });
       }
     } catch {
       Alert.alert('Could not join challenge', 'Check your connection and try again.');
@@ -230,7 +230,7 @@ export default function ChallengesScreen() {
                   </TouchableOpacity>
                   <TouchableOpacity style={s.cancelBtn} accessibilityRole="button" onPress={() => {
                     closeQuickModal();
-                    navigation.navigate('ChallengeDetail', { challengeId: quickChallenge.id });
+                    navigation.navigate('ChallengeDetail', { challengeId: quickChallenge.id, justJoined: true });
                   }}>
                     <Text style={s.cancelBtnText}>View challenge</Text>
                   </TouchableOpacity>

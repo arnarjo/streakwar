@@ -162,7 +162,7 @@ export default function CreateChallengeScreen() {
         Alert.alert('Could not create challenge', error);
       } else if (challenge) {
         navigation.goBack();
-        navigation.navigate('ChallengeDetail', { challengeId: challenge.id });
+        navigation.navigate('ChallengeDetail', { challengeId: challenge.id, justJoined: true });
       }
     } catch {
       Alert.alert('Creation unconfirmed', 'Check your challenges before trying again.');

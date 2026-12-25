@@ -136,7 +136,7 @@ it('opens the joined challenge after a valid invite code', async () => {
   fireEvent.changeText(screen.getByPlaceholderText('AB12CD34'), 'test1234');
   fireEvent.press(screen.getByText('Join challenge'));
 
-  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'challenge-1' }));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'challenge-1', justJoined: true }));
   expect(mockJoinByCode).toHaveBeenCalledWith('TEST1234');
 });
 
@@ -160,7 +160,7 @@ it('retains the invite code and lets the user retry after a lost connection', as
     fireEvent.press(screen.getByText('Join challenge'));
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not join challenge', expect.stringMatching(/connection/)));
     fireEvent.press(screen.getByText('Join challenge'));
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'challenge-1' }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'challenge-1', justJoined: true }));
     expect(mockJoinByCode.mock.calls).toEqual([['TEST1234'], ['TEST1234']]);
   } finally {
     alert.mockRestore();
@@ -206,5 +206,5 @@ it('defaults to a seven-day shared goal and opens the created challenge', async 
   ));
   expect(await screen.findByText('A123456789BC')).toBeTruthy();
   fireEvent.press(screen.getByText('View challenge'));
-  expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'cooperative-1' });
+  expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'cooperative-1', justJoined: true });
 });

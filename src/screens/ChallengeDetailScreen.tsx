@@ -20,10 +20,11 @@ import { useChallengeMessages, TRASH_TALK_MESSAGES } from '../hooks/useChallenge
 import WorkoutPostCard from '../components/WorkoutPostCard';
 import ShareCard from '../components/ShareCard';
 import type { FitnessChallenge } from '../types/database';
-import { SCORING_MODE_LABELS } from '../types/database';
+import { ACTIVITY_LABELS, SCORING_MODE_LABELS } from '../types/database';
 import { format, parseISO } from 'date-fns';
 import { C, F } from '../theme';
 import { formatChallengeInvite, getInitials } from '../lib/utils';
+import { countWorkoutsInChallenge, fetchUncountedWorkouts } from '../lib/workoutFeed';
 import { useChallengeStandings, STANDINGS_PAGE_SIZE } from '../hooks/useChallengeStandings';
 import { rankColor } from '../lib/rankUtils';
 
@@ -85,6 +86,34 @@ export default function ChallengeDetailScreen() {
     }
   }, [fetchFeed, loadChallenge, loadParticipants, refreshGoal]);
 
+  const userId = profile?.id;
+  const challengeName = challenge?.name;
+  const canCheckIn = !!challenge && challenge.status !== 'completed' && challenge.start_date <= today && today <= challenge.end_date;
+  const askedToCount = useRef(false);
+
+  // Someone who already trained today should not start a new challenge at zero. Always ask: the others will see the workout.
+  useEffect(() => {
+    if (!route.params.justJoined || !canCheckIn || !userId) return;
+    let active = true;
+    fetchUncountedWorkouts(userId, today).then(workouts => {
+      if (!active || askedToCount.current || !workouts.length) return;
+      askedToCount.current = true;
+      const names = workouts.map(workout => ACTIVITY_LABELS[workout.activity_type].split(' ').slice(1).join(' ')).join(', ');
+      const count = (): Promise<void> => countWorkoutsInChallenge(workouts.map(workout => workout.id), challengeId).then(onRefresh, () => {
+        Alert.alert('Could not count your workout', 'It is still saved as a personal workout.', [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Try again', onPress: count },
+        ]);
+      });
+      Alert.alert(
+        workouts.length === 1 ? 'Count today’s workout?' : `Count today’s ${workouts.length} workouts?`,
+        `Already logged today: ${names}. If you count it in “${challengeName}”, everyone in the challenge can see it.`,
+        [{ text: 'Keep personal', style: 'cancel' }, { text: 'Count it', onPress: count }],
+      );
+    }).catch(() => {}); // The challenge works without this offer.
+    return () => { active = false; };
+  }, [canCheckIn, challengeId, route.params.justJoined, today, userId]);
+
   async function shareInvite() {
     if (!challenge) return;
     await Share.share({
@@ -141,7 +170,6 @@ export default function ChallengeDetailScreen() {
     </View>
   );
 
-  const canCheckIn = challenge.status !== 'completed' && challenge.start_date <= today && today <= challenge.end_date;
   const board = standings.snapshot;
   const myParticipant = board?.mine;
   const participants = board?.rows ?? [];

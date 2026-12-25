@@ -19,6 +19,9 @@ const mockCompetitive = {
   challenge_participants: [{ count: 3 }], max_participants: 20, invite_code: 'RACE42',
 };
 const mockDetail = jest.fn();
+const mockUpdate = jest.fn();
+let mockJustJoined = false;
+let mockWorkouts: object[] = [];
 let mockUserId = 'Alex';
 let mockMine: object = { rank: 1, score: 30 };
 let mockRows: object[] = [];
@@ -32,7 +35,7 @@ jest.mock('react-native/Libraries/AppState/AppState', () => ({
 }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
-  useRoute: () => ({ params: { challengeId: 'race' } }),
+  useRoute: () => ({ params: { challengeId: 'race', justJoined: mockJustJoined } }),
   useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
 }));
 jest.mock('react-native-view-shot', () => () => null);
@@ -56,6 +59,8 @@ jest.mock('../lib/supabase', () => ({
         select: () => query,
         eq: (field: string, value: unknown) => { mockFilters(field, value); return query; },
         in: () => query,
+        is: (field: string, value: unknown) => { mockFilters(field, value); return query; },
+        update: (values: object) => ({ in: (_: string, ids: string[]) => ({ is: () => ({ select: () => mockUpdate(values, ids) }) }) }),
         order: () => query,
         range: () => query,
         maybeSingle: async () => ({ data: mockMine }),
@@ -63,7 +68,7 @@ jest.mock('../lib/supabase', () => ({
         then: (resolve: (value: object) => void) => Promise.resolve({
           data: table === 'challenge_participants'
             ? mockRows
-            : [mockCompetitive,
+            : table === 'workout_posts' ? mockWorkouts : [mockCompetitive,
               { ...mockCompetitive, id: 'mission', name: 'Daily Walk', is_global: true, renewal_type: 'daily', start_date: mockToday, end_date: mockToday },
               { ...mockCompetitive, id: 'weekly', name: 'Weekly Steps', is_global: true, renewal_type: 'weekly', start_date: mockTomorrow }],
           count: table === 'challenge_participants' ? mockRows.length : 3, error: null,
@@ -88,6 +93,8 @@ beforeEach(() => {
   mockUserId = 'Alex';
   mockMine = { rank: 1, score: 30 };
   mockRows = mockRanked;
+  mockJustJoined = false;
+  mockWorkouts = [];
   mockDetail.mockResolvedValue({ data: mockCompetitive, error: null });
 });
 
@@ -98,6 +105,48 @@ it('recovers from a rejected detail read without making the user leave the chall
   expect(await screen.findByRole('header', { name: 'Weekend Movers' })).toBeTruthy();
 });
 
+it('counts today’s personal workouts in a new challenge only after a yes, and offers a retry', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    mockWorkouts = [{ id: 'w1', activity_type: 'walk' }, { id: 'w2', activity_type: 'run' }];
+    const opened = renderScreen(<ChallengeDetailScreen />);
+    await act(async () => {});
+    expect(alert).not.toHaveBeenCalled();
+    opened.unmount();
+
+    mockJustJoined = true;
+    mockUpdate.mockResolvedValueOnce({ data: [], error: null }).mockResolvedValue({ data: [{ id: 'w1' }, { id: 'w2' }], error: null });
+    renderScreen(<ChallengeDetailScreen />);
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    expect(alert.mock.calls[0][0]).toBe('Count today’s 2 workouts?');
+    expect(alert.mock.calls[0][1]).toMatch(/Walk, Run\. .*“Weekend Movers”, everyone in the challenge can see it/);
+    for (const filter of [['user_id', 'Alex'], ['source', 'manual'], ['challenge_id', null], ['media_url', null], ['parent_workout_id', null]]) {
+      expect(mockFilters).toHaveBeenCalledWith(...filter);
+    }
+    expect(alert.mock.calls[0][2]?.map(action => action.text)).toEqual(['Keep personal', 'Count it']);
+    expect(mockUpdate).not.toHaveBeenCalled();
+
+    // An update that row-level security filtered to nothing is a failure, not a success.
+    await act(async () => { await alert.mock.calls[0][2]?.[1].onPress?.(); });
+    expect(alert.mock.calls[1][0]).toBe('Could not count your workout');
+    await act(async () => { await alert.mock.calls[1][2]?.[1].onPress?.(); });
+    expect(mockUpdate.mock.calls).toEqual([[{ challenge_id: 'race' }, ['w1', 'w2']], [{ challenge_id: 'race' }, ['w1', 'w2']]]);
+    expect(alert).toHaveBeenCalledTimes(2);
+  } finally { alert.mockRestore(); }
+}, 20000);
+
+it('does not offer to count a workout before the challenge starts', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    mockJustJoined = true;
+    mockWorkouts = [{ id: 'w1', activity_type: 'walk' }];
+    mockDetail.mockResolvedValue({ data: { ...mockCompetitive, status: 'upcoming', start_date: '2098-01-01' }, error: null });
+    renderScreen(<ChallengeDetailScreen />);
+    await act(async () => {});
+    expect(alert).not.toHaveBeenCalled();
+  } finally { alert.mockRestore(); }
+}, 20000);
+
 it('keeps Discover usable after a rejected join', async () => {
   const join = jest.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ error: null });
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -106,7 +155,7 @@ it('keeps Discover usable after a rejected join', async () => {
     fireEvent.press(await screen.findByRole('button', { name: 'Join Weekend Movers' }));
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not confirm membership', expect.any(String)));
     fireEvent.press(screen.getByRole('button', { name: 'Join Weekend Movers' }));
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'race' }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'race', justJoined: true }));
   } finally { alert.mockRestore(); }
 });
 
@@ -178,7 +227,7 @@ it('loads public community and official challenges together and opens the joined
   expect(screen.getByText(/Starts tomorrow/)).toBeTruthy();
   expect(screen.getByRole('header', { name: 'Community challenges' })).toBeTruthy();
   fireEvent.press(action);
-  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'race' }));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'race', justJoined: true }));
   expect(joinPublic).toHaveBeenCalledWith('race');
 });
 
