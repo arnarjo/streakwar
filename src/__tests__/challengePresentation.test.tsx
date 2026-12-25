@@ -129,16 +129,16 @@ it('counts today’s personal workouts in a new challenge only after a yes, and 
     renderScreen(<ChallengeDetailScreen />);
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     expect(alert.mock.calls[0][0]).toBe('Count today’s 2 workouts?');
-    expect(alert.mock.calls[0][1]).toMatch(/Walk, Run\. .*“Weekend Movers”, everyone in the challenge can see it/);
+    expect(alert.mock.calls[0][1]).toMatch(/Walk, Run\. .*“Weekend Movers”, everyone in the challenge can see them/);
     for (const filter of [['user_id', 'Alex'], ['source', 'manual'], ['challenge_id', null], ['media_url', null], ['parent_workout_id', null]]) {
       expect(mockFilters).toHaveBeenCalledWith(...filter);
     }
-    expect(alert.mock.calls[0][2]?.map(action => action.text)).toEqual(['Keep personal', 'Count it']);
+    expect(alert.mock.calls[0][2]?.map(action => action.text)).toEqual(['Keep personal', 'Count them']);
     expect(mockUpdate).not.toHaveBeenCalled();
 
     // An update that row-level security filtered to nothing is a failure, not a success.
     await act(async () => { await alert.mock.calls[0][2]?.[1].onPress?.(); });
-    expect(alert.mock.calls[1][0]).toBe('Could not count your workout');
+    expect(alert.mock.calls[1][0]).toBe('Could not count today’s activity');
     await act(async () => { await alert.mock.calls[1][2]?.[1].onPress?.(); });
     expect(mockUpdate.mock.calls).toEqual([[{ challenge_id: 'race' }, ['w1', 'w2']], [{ challenge_id: 'race' }, ['w1', 'w2']]]);
     expect(alert).toHaveBeenCalledTimes(2);

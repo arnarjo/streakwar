@@ -347,9 +347,9 @@ const s = StyleSheet.create({
   emptyTitle: { fontSize: 16, fontFamily: F.bold, color: C.text },
   emptyText: { fontSize: 14, lineHeight: 20, color: C.text2, fontFamily: F.ui },
   modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
-  modalSheet: { backgroundColor: C.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40, gap: 12 },
+  modalSheet: { backgroundColor: C.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 20, gap: 12 },
   // Without the handle and top padding the Create button stays clear of the keyboard on a Nexus 5 at font 1.3.
-  modalSheetRaised: { borderRadius: 24, marginHorizontal: 8, paddingTop: 12, paddingBottom: 24 },
+  modalSheetRaised: { borderRadius: 24, marginHorizontal: 8, paddingTop: 12, paddingBottom: 4 },
   modalHandle: { width: 36, height: 4, backgroundColor: C.border, borderRadius: 2, alignSelf: 'center', marginBottom: 8 },
   modalTitle: { fontSize: 20, fontWeight: '800', fontFamily: F.disp, color: C.text },
   modalSub: { fontSize: 14, color: C.muted },
