@@ -45,6 +45,7 @@ import { promptStreakFreeze } from '../lib/streakFreeze';
 import { C, F } from '../theme';
 
 const ACTIVITY_PAGE_SIZE = 5;
+const DAY_MS = 86_400_000;
 
 export default function HomeScreen() {
   const { profile, refreshProfile } = useAuth();
@@ -180,7 +181,7 @@ export default function HomeScreen() {
       challengeId: cooperative.id, challengeName: cooperative.name, cooperativeGoal,
       challengeDates: { start: cooperative.start_date, end: cooperative.end_date },
     }),
-    onOpen: () => navigation.navigate('ChallengeDetail', { challengeId: cooperative.id }),
+    onOpen: () => navigation.navigate('ChallengeDetail', { challengeId: cooperative.id, challengeName: cooperative.name }),
   } : undefined;
 
   const onRefresh = useCallback(async () => {
@@ -205,6 +206,7 @@ export default function HomeScreen() {
         streak={streak}
         goalReason={dailyGoalReason(activity)}
         firstName={firstName}
+        isNew={Date.now() - Date.parse(profile?.created_at ?? '') < DAY_MS}
         frozen={frozenToday}
         today={today}
         yesterday={yesterday}
@@ -243,10 +245,10 @@ export default function HomeScreen() {
         )}
       </HomeWelcome>
       {!isPro && (
-        <TouchableOpacity style={s.streakAction} onPress={() => setUpgradeVisible(true)} accessibilityRole="button">
+        <TouchableOpacity style={[s.streakAction, s.proAction]} onPress={() => setUpgradeVisible(true)} accessibilityRole="button">
           <View style={s.streakActionCopy}>
-            <Text style={s.streakActionTitle}>{billingAvailable ? 'Go Pro' : 'About Pro'}</Text>
-            <Text style={s.streakActionCaption}>Protect your streak and host bigger challenges</Text>
+            <Text style={[s.streakActionTitle, s.proActionText]}>{billingAvailable ? 'Go Pro' : 'About Pro'}</Text>
+            <Text style={[s.streakActionCaption, s.proActionText]}>Protect your streak and host bigger challenges</Text>
           </View>
           <Text style={s.streakActionTitle} accessible={false}>›</Text>
         </TouchableOpacity>
@@ -288,7 +290,7 @@ export default function HomeScreen() {
               key={c.id}
               challenge={c}
               compact
-              onPress={() => navigation.navigate('ChallengeDetail', { challengeId: c.id })}
+              onPress={() => navigation.navigate('ChallengeDetail', { challengeId: c.id, challengeName: c.name })}
             />
           ))}
         </View>
@@ -451,7 +453,7 @@ const s = StyleSheet.create({
   greeting: { color: C.text, fontSize: 26, fontFamily: F.disp, letterSpacing: -0.65 },
   givenName: { color: C.text },
   headerAvatar: {
-    width: 44, height: 44, borderRadius: 22, backgroundColor: C.primary + '1F', borderWidth: StyleSheet.hairlineWidth,
+    width: 48, height: 48, borderRadius: 24, backgroundColor: C.primary + '1F', borderWidth: StyleSheet.hairlineWidth,
     borderColor: C.primary + '50', alignItems: 'center', justifyContent: 'center',
   },
   headerAvatarText: { fontSize: 14, fontFamily: F.bold, color: C.primary },
@@ -460,11 +462,13 @@ const s = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12,
     backgroundColor: C.primary + '12', borderWidth: StyleSheet.hairlineWidth, borderColor: C.primary + '48',
   },
+  proAction: { backgroundColor: C.card, borderColor: C.borderAlt },
+  proActionText: { color: C.text2 },
   streakActionCopy: { flex: 1, gap: 2 },
   streakActionTitle: { color: C.primarySoft, fontFamily: F.bold, fontSize: 15 },
   streakActionCaption: { color: C.warmMuted, fontFamily: F.medium, fontSize: 12 },
   quickLinks: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8, marginTop: 5, marginBottom: 10, paddingHorizontal: 2 },
-  inlineAction: { justifyContent: 'center', minHeight: 44 },
+  inlineAction: { justifyContent: 'center', minHeight: 48 },
   devicesLabel: { color: C.text2, fontFamily: F.bold, fontSize: 13 },
   rankPts: { fontSize: 13, fontFamily: F.bold, color: C.muted, fontVariant: ['tabular-nums'] },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 2, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border },
@@ -476,11 +480,11 @@ const s = StyleSheet.create({
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, marginTop: 4 },
   sectionLabel: { fontSize: 18, fontFamily: F.bold, color: C.text, letterSpacing: -0.25 },
   activityHeading: { fontSize: 20, color: C.text, fontFamily: F.disp, marginTop: 16, marginBottom: 5 },
-  moreActivity: { minHeight: 44, justifyContent: 'center', alignItems: 'center', paddingVertical: 6 },
+  moreActivity: { minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingVertical: 6 },
   seeAll: { fontSize: 13, color: C.primary, fontWeight: '600' },
   empty: { alignItems: 'flex-start', paddingVertical: 10, gap: 6 },
   emptyTitle: { fontSize: 18, fontFamily: F.disp, color: C.text },
   emptyText: { fontSize: 14, color: C.text2, lineHeight: 20 },
-  emptyBtn: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },
+  emptyBtn: { minHeight: 48, justifyContent: 'center', paddingVertical: 8 },
   emptyBtnText: { color: C.primary, fontFamily: F.bold, fontSize: 14 },
 });

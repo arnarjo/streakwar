@@ -10,6 +10,7 @@ type Props = {
   streak: UserStreak | null;
   goalReason: string | null;
   firstName?: string | null;
+  isNew: boolean;
   frozen: boolean;
   today: string;
   yesterday: string;
@@ -24,7 +25,7 @@ type Props = {
 const reveal = FadeInDown.duration(380).reduceMotion(ReduceMotion.System);
 const days = (count: number) => `${count} ${count === 1 ? 'day' : 'days'}`;
 
-export function HomeWelcome({ streak, goalReason, firstName, frozen, today, yesterday, walkingKmYesterday, onLog, onWeek, onShare, team, children }: Props) {
+export function HomeWelcome({ streak, goalReason, firstName, isNew, frozen, today, yesterday, walkingKmYesterday, onLog, onWeek, onShare, team, children }: Props) {
   const current = streak?.current_streak ?? 0;
   const checkedIn = streak?.last_active_date === today;
   const earned = checkedIn && !!goalReason;
@@ -41,7 +42,7 @@ export function HomeWelcome({ streak, goalReason, firstName, frozen, today, yest
     ? 'Your streak is secure.'
     : continuing
       ? `Make it ${current + 1} days.`
-      : 'Ready to move?';
+      : isNew ? (firstName ? `You’re in, ${firstName}!` : 'You’re in!') : 'Ready to move?';
   const intro = checkedIn
     ? 'Your streak is up to date. See what you’ve done this week.'
     : walkingKmYesterday >= 0.01
@@ -130,11 +131,11 @@ const s = StyleSheet.create({
   intro: { color: C.warmText, fontFamily: F.medium, fontSize: 14, lineHeight: 20 },
   log: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 18,
-    minHeight: 48, marginTop: 8, paddingHorizontal: 15, paddingVertical: 8,
-    borderRadius: 12, backgroundColor: C.primary,
+    alignSelf: 'stretch', minHeight: 58, marginTop: 8, paddingHorizontal: 18, paddingVertical: 10,
+    borderRadius: 14, backgroundColor: C.primary,
   },
-  logLabel: { color: C.onPrimary, fontFamily: F.bold, fontSize: 15 },
-  logIcon: { color: C.onPrimary, fontFamily: F.bold, fontSize: 20 },
+  logLabel: { flexShrink: 1, color: C.onPrimary, fontFamily: F.bold, fontSize: 17 },
+  logIcon: { color: C.onPrimary, fontFamily: F.bold, fontSize: 22 },
   progress: { paddingHorizontal: 2, marginTop: 14, gap: 7 },
   progressTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   count: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 11 },
@@ -142,7 +143,7 @@ const s = StyleSheet.create({
   streakNumberZero: { color: C.muted },
   streakLabel: { color: C.warmText, fontFamily: F.bold, fontSize: 14 },
   detail: { color: C.warmMuted, fontFamily: F.medium, fontSize: 12 },
-  share: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  share: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
   shareLabel: { color: C.primary, fontFamily: F.bold, fontSize: 13 },
   track: { height: 5, borderRadius: 4, backgroundColor: C.surface, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 4, backgroundColor: C.primary },

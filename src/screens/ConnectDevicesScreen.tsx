@@ -107,7 +107,7 @@ export default function ConnectDevicesScreen() {
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
 
       <View style={s.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button">
+        <TouchableOpacity style={s.back} onPress={() => navigation.goBack()} accessibilityRole="button">
           <Text style={s.backText}>← Back</Text>
         </TouchableOpacity>
         <Text style={s.title}>Connect Devices</Text>
@@ -272,10 +272,11 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingVertical: 4,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
   },
+  back: { minHeight: 48, justifyContent: 'center' },
   backText: { color: C.muted, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
   title: { fontSize: 17, fontWeight: '800', fontFamily: F.disp, color: C.text },
   scroll: { padding: 20, paddingBottom: 60, gap: 0 },
@@ -310,7 +311,7 @@ const s = StyleSheet.create({
   statusText: { flex: 1, fontSize: 13, color: C.success, fontWeight: '600', fontFamily: F.medium },
 
 
-  syncNowBtn: { paddingHorizontal: 10, paddingVertical: 4, minHeight: 44, justifyContent: 'center' },
+  syncNowBtn: { paddingHorizontal: 10, paddingVertical: 4, minHeight: 48, justifyContent: 'center' },
   syncNowText: { color: C.primary, fontSize: 13, fontWeight: '700', fontFamily: F.bold },
   sourceHeading: { color: C.text, fontFamily: F.disp, fontSize: 21, marginTop: 14, marginBottom: 4 },
   sourceHelp: { color: C.muted, fontFamily: F.ui, fontSize: 13, lineHeight: 19 },

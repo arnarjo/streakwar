@@ -105,7 +105,7 @@ export default function DiscoverChallengesScreen({ header, myChallenges, joinPub
     try {
       const { error } = await joinPublic(challenge.id);
       if (error) Alert.alert('Could not join', error);
-      else navigation.navigate('ChallengeDetail', { challengeId: challenge.id, justJoined: true });
+      else navigation.navigate('ChallengeDetail', { challengeId: challenge.id, challengeName: challenge.name, justJoined: true });
     } catch {
       Alert.alert('Could not confirm membership', 'Check your challenges before trying again.');
     } finally {
@@ -146,7 +146,7 @@ export default function DiscoverChallengesScreen({ header, myChallenges, joinPub
           full={isFull(item)}
           busy={joining === item.id}
           onJoin={handleJoin}
-          onOpen={() => navigation.navigate('ChallengeDetail', { challengeId: item.id })}
+          onOpen={() => navigation.navigate('ChallengeDetail', { challengeId: item.id, challengeName: item.name })}
         />
       </View>
     );
@@ -228,7 +228,7 @@ const s = StyleSheet.create({
   cardName: { fontSize: 15, fontWeight: '800', color: C.text, marginBottom: 4 },
   cardMeta: { fontSize: 12, color: C.muted },
 
-  joinBtn: { backgroundColor: C.primary, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 9, borderRadius: 10 },
+  joinBtn: { backgroundColor: C.primary, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 9, borderRadius: 10 },
   joinBtnDisabled: { backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: C.border },
   joinBtnText: { fontSize: 13, fontFamily: F.bold, color: C.onPrimary },
   joinBtnTextDisabled: { color: C.muted },

@@ -35,7 +35,7 @@ jest.mock('react-native/Libraries/AppState/AppState', () => ({
 }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
-  useRoute: () => ({ params: { challengeId: 'race', justJoined: mockJustJoined } }),
+  useRoute: () => ({ params: { challengeId: 'race', challengeName: 'Weekend Movers', justJoined: mockJustJoined } }),
   useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
 }));
 jest.mock('react-native-view-shot', () => () => null);
@@ -98,6 +98,16 @@ beforeEach(() => {
   mockDetail.mockResolvedValue({ data: mockCompetitive, error: null });
 });
 
+it('shows the name and a way back while the challenge is still loading', async () => {
+  mockDetail.mockReturnValue(new Promise(() => {}));
+  renderScreen(<ChallengeDetailScreen />);
+  await act(async () => {});
+  expect(screen.getByRole('header', { name: 'Weekend Movers' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+  expect(screen.getByLabelText('Loading challenge')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Share invite code' })).toBeNull();
+}, 20000);
+
 it('recovers from a rejected detail read without making the user leave the challenge', async () => {
   mockDetail.mockRejectedValueOnce(new Error('Offline'));
   renderScreen(<ChallengeDetailScreen />);
@@ -155,7 +165,7 @@ it('keeps Discover usable after a rejected join', async () => {
     fireEvent.press(await screen.findByRole('button', { name: 'Join Weekend Movers' }));
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not confirm membership', expect.any(String)));
     fireEvent.press(screen.getByRole('button', { name: 'Join Weekend Movers' }));
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'race', justJoined: true }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'race', challengeName: 'Weekend Movers', justJoined: true }));
   } finally { alert.mockRestore(); }
 });
 
@@ -227,7 +237,7 @@ it('loads public community and official challenges together and opens the joined
   expect(screen.getByText(/Starts tomorrow/)).toBeTruthy();
   expect(screen.getByRole('header', { name: 'Community challenges' })).toBeTruthy();
   fireEvent.press(action);
-  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'race', justJoined: true }));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'race', challengeName: 'Weekend Movers', justJoined: true }));
   expect(joinPublic).toHaveBeenCalledWith('race');
 });
 

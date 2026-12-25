@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import ChallengesScreen from '../screens/ChallengesScreen';
 import CreateChallengeScreen from '../screens/CreateChallengeScreen';
 import OnboardingScreen from '../screens/auth/OnboardingScreen';
+import { C } from '../theme';
 
 const mockNavigate = jest.fn();
 const mockCreateChallenge = jest.fn();
@@ -128,6 +129,30 @@ it('scrolls the header away with the challenge list so a small screen shows more
   expect(list.getByRole('tab', { name: 'Active' })).toBeTruthy();
 });
 
+it('offers one main action on an empty Challenges screen', () => {
+  renderScreen(<ChallengesScreen />);
+  expect(screen.getByText('Challenge a friend above, or join a public challenge under Discover.')).toBeTruthy();
+  const filled = screen.getAllByRole('button').filter(button => StyleSheet.flatten(button.props.style)?.backgroundColor === C.primary);
+  expect(filled).toHaveLength(1);
+  expect(within(filled[0]).getByText('Challenge a friend')).toBeTruthy();
+});
+
+it('asks for dates only on a custom duration, and for a description only on request', () => {
+  renderScreen(<CreateChallengeScreen />);
+  const summary = (days: number) => `${format(new Date(), 'MMM d')} – ${format(addDays(new Date(), days - 1), 'MMM d, yyyy')}`;
+  expect(screen.getByText(summary(30))).toBeTruthy();
+  expect(screen.queryByText('START DATE')).toBeNull();
+  fireEvent.press(screen.getByText('1 Week'));
+  expect(screen.getByText(summary(7))).toBeTruthy();
+  fireEvent.press(screen.getByText('Custom'));
+  expect(screen.queryByText(summary(7))).toBeNull();
+  expect(screen.getByText('START DATE')).toBeTruthy();
+  expect(screen.getByText('END DATE')).toBeTruthy();
+  expect(screen.queryByPlaceholderText('Describe the challenge...')).toBeNull();
+  fireEvent.press(screen.getByRole('button', { name: '+ Add a description' }));
+  expect(screen.getByPlaceholderText('Describe the challenge...')).toBeTruthy();
+});
+
 it('opens the joined challenge after a valid invite code', async () => {
   mockJoinByCode.mockResolvedValue({ error: null, challenge: { id: 'challenge-1' } });
 
@@ -206,5 +231,5 @@ it('defaults to a seven-day shared goal and opens the created challenge', async 
   ));
   expect(await screen.findByText('A123456789BC')).toBeTruthy();
   fireEvent.press(screen.getByText('View challenge'));
-  expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'cooperative-1', justJoined: true });
+  expect(mockNavigate).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'cooperative-1', challengeName: '7-Day Team Goal', justJoined: true });
 });

@@ -77,7 +77,7 @@ export default function ChallengesScreen() {
       } else if (challenge) {
         setJoinModalOpen(false);
         setCode('');
-        navigation.navigate('ChallengeDetail', { challengeId: challenge.id, justJoined: true });
+        navigation.navigate('ChallengeDetail', { challengeId: challenge.id, challengeName: challenge.name, justJoined: true });
       }
     } catch {
       Alert.alert('Could not join challenge', 'Check your connection and try again.');
@@ -142,8 +142,8 @@ export default function ChallengesScreen() {
           <TouchableOpacity style={s.joinBtn} onPress={() => setJoinModalOpen(true)} accessibilityRole="button" accessibilityLabel="Enter invite code">
             <Text style={s.joinBtnText}>Join with code</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={s.createBtn} onPress={handleNewChallenge} accessibilityRole="button" accessibilityLabel="New challenge">
-            <Text style={s.createBtnText}>+ New</Text>
+          <TouchableOpacity style={s.joinBtn} onPress={handleNewChallenge} accessibilityRole="button" accessibilityLabel="New challenge">
+            <Text style={s.joinBtnText}>+ New</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -180,7 +180,7 @@ export default function ChallengesScreen() {
           renderItem={({ item }) => (
             <ChallengeCard
               challenge={item}
-              onPress={() => navigation.navigate('ChallengeDetail', { challengeId: item.id })}
+              onPress={() => navigation.navigate('ChallengeDetail', { challengeId: item.id, challengeName: item.name })}
             />
           )}
           ListEmptyComponent={
@@ -189,17 +189,7 @@ export default function ChallengesScreen() {
                 <Text style={s.emptyTitle}>
                   {tab === 'active' ? 'No active challenges' : tab === 'upcoming' ? 'No upcoming challenges' : 'No completed challenges'}
                 </Text>
-                {tab === 'active' && (
-                  <>
-                    <Text style={s.emptyText}>Join a public challenge or start your own.</Text>
-                    <TouchableOpacity style={[s.emptyBtn, s.emptyPrimary]} onPress={() => setTab('discover')} accessibilityRole="button">
-                      <Text style={s.emptyPrimaryText}>Browse challenges</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={s.emptyBtn} onPress={handleNewChallenge} accessibilityRole="button">
-                      <Text style={s.emptyBtnText}>Create a challenge</Text>
-                    </TouchableOpacity>
-                  </>
-                )}
+                {tab === 'active' && <Text style={s.emptyText}>Challenge a friend above, or join a public challenge under Discover.</Text>}
               </View>
             ) : null
           }
@@ -230,7 +220,7 @@ export default function ChallengesScreen() {
                   </TouchableOpacity>
                   <TouchableOpacity style={s.cancelBtn} accessibilityRole="button" onPress={() => {
                     closeQuickModal();
-                    navigation.navigate('ChallengeDetail', { challengeId: quickChallenge.id, justJoined: true });
+                    navigation.navigate('ChallengeDetail', { challengeId: quickChallenge.id, challengeName: quickChallenge.name, justJoined: true });
                   }}>
                     <Text style={s.cancelBtnText}>View challenge</Text>
                   </TouchableOpacity>
@@ -343,13 +333,11 @@ const s = StyleSheet.create({
   },
   title: { fontSize: 28, fontFamily: F.disp, color: C.text, letterSpacing: -0.8 },
   headerBtns: { flexDirection: 'row', gap: 7 },
-  joinBtn: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: C.borderAlt, borderRadius: 11, paddingHorizontal: 13 },
+  joinBtn: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: C.borderAlt, borderRadius: 11, paddingHorizontal: 13 },
   joinBtnText: { color: C.text, fontFamily: F.bold, fontSize: 13 },
-  createBtn: { minHeight: 44, justifyContent: 'center', backgroundColor: C.primary, borderRadius: 11, paddingHorizontal: 13 },
-  createBtnText: { color: C.onPrimary, fontFamily: F.bold, fontSize: 13 },
   // Wraps to a second row when large fonts leave no room, so no tab is ever cut off.
   tabs: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: 20, marginBottom: 14, backgroundColor: C.card, borderRadius: 13, padding: 3, gap: 3 },
-  tab: { flexGrow: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 8, borderRadius: 10 },
+  tab: { flexGrow: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 8, borderRadius: 10 },
   tabActive: { backgroundColor: C.surface },
   tabText: { fontSize: 13, color: C.muted, fontFamily: F.medium },
   tabTextActive: { color: C.text, fontFamily: F.bold },
@@ -357,11 +345,7 @@ const s = StyleSheet.create({
   listHeader: { marginHorizontal: -20 },
   empty: { alignItems: 'flex-start', padding: 17, gap: 4, borderRadius: 15, borderWidth: 1, borderColor: C.border, backgroundColor: C.card },
   emptyTitle: { fontSize: 16, fontFamily: F.bold, color: C.text },
-  emptyBtn: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },
-  emptyBtnText: { color: C.primary, fontFamily: F.bold, fontSize: 14 },
-  emptyText: { fontSize: 14, color: C.text2, fontFamily: F.ui, marginBottom: 6 },
-  emptyPrimary: { alignSelf: 'stretch', alignItems: 'center', backgroundColor: C.primary, borderRadius: 11, paddingHorizontal: 14 },
-  emptyPrimaryText: { color: C.onPrimary, fontFamily: F.bold, fontSize: 14 },
+  emptyText: { fontSize: 14, lineHeight: 20, color: C.text2, fontFamily: F.ui },
   modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' },
   modalSheet: { backgroundColor: C.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40, gap: 12 },
   // Without the handle and top padding the Create button stays clear of the keyboard on a Nexus 5 at font 1.3.
@@ -372,15 +356,15 @@ const s = StyleSheet.create({
   codeInput: { backgroundColor: C.bg, borderWidth: 1, borderColor: C.border, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 14, color: C.text, fontSize: 24, fontWeight: '800', fontFamily: F.disp, letterSpacing: 6, textAlign: 'center' },
   joinConfirmBtn: { backgroundColor: C.primary, borderRadius: 14, paddingVertical: 15, alignItems: 'center', marginTop: 4 },
   joinConfirmBtnText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 15 },
-  cancelBtn: { alignItems: 'center', paddingVertical: 4 },
+  cancelBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   cancelBtnText: { color: C.muted, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
   quickBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#2B211C',
-    borderWidth: 1, borderColor: '#54382D', borderRadius: 17, padding: 15, marginHorizontal: 20, marginBottom: 14,
+    flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.primary,
+    borderRadius: 17, padding: 15, marginHorizontal: 20, marginBottom: 14,
   },
-  quickBannerTitle: { fontSize: 17, fontFamily: F.bold, color: C.text },
-  quickBannerSub: { fontSize: 13, color: C.muted, marginTop: 3, fontFamily: F.ui },
-  quickBannerArrow: { fontSize: 22, color: C.primary, fontFamily: F.bold },
+  quickBannerTitle: { fontSize: 17, fontFamily: F.bold, color: C.onPrimary },
+  quickBannerSub: { fontSize: 13, color: C.onPrimary, marginTop: 3, fontFamily: F.medium },
+  quickBannerArrow: { fontSize: 22, color: C.onPrimary, fontFamily: F.bold },
   quickInfoRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
   quickTag: {
     flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center',

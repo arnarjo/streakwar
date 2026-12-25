@@ -5,6 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import LogWorkoutScreen from '../screens/LogWorkoutScreen';
 import { CooperativeGoalCard } from '../components/CooperativeGoalCard';
 import { scheduleStreakReminder } from '../lib/streakNotification';
+import { toLocalDate } from '../lib/dateUtils';
 import type { FitnessChallenge } from '../types/database';
 
 const mockLogWorkout = jest.fn();
@@ -12,6 +13,8 @@ const mockGoBack = jest.fn();
 const mockPopTo = jest.fn();
 const mockRefreshProfile = jest.fn();
 let mockDayCount = 1;
+let mockStreak: { current_streak: number; last_active_date: string } | null = null;
+const mockRefreshStreak = jest.fn();
 let mockChallenges: FitnessChallenge[] = [];
 
 jest.mock('@react-navigation/native', () => ({
@@ -28,7 +31,7 @@ jest.mock('../hooks/useFitnessChallenges', () => ({
   useFitnessChallenges: () => ({ myChallenges: mockChallenges }),
 }));
 jest.mock('../hooks/useStreaks', () => ({
-  useStreaks: () => ({ streak: null }),
+  useStreaks: () => ({ streak: mockStreak, refreshStreak: mockRefreshStreak }),
 }));
 jest.mock('../lib/streakNotification', () => ({
   scheduleStreakReminder: jest.fn().mockResolvedValue(undefined),
@@ -50,20 +53,23 @@ jest.mock('../lib/supabase', () => {
   };
 });
 
-function renderLogWorkout() {
-  return render(
+function logWorkoutScreen() {
+  return (
     <SafeAreaProvider initialMetrics={{
       frame: { x: 0, y: 0, width: 360, height: 800 },
       insets: { top: 0, left: 0, right: 0, bottom: 0 },
     }}>
       <LogWorkoutScreen />
-    </SafeAreaProvider>,
+    </SafeAreaProvider>
   );
 }
+const renderLogWorkout = () => render(logWorkoutScreen());
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockDayCount = 1;
+  mockStreak = null;
+  mockRefreshStreak.mockResolvedValue(undefined);
   mockChallenges = [];
   mockLogWorkout.mockResolvedValue({ error: null });
 });
@@ -84,7 +90,7 @@ it('saves an activity-only workout and opens the selected team from the receipt'
   expect(screen.getByText('Today’s streak goal is still open.')).toBeTruthy();
   expect(scheduleStreakReminder).toHaveBeenCalledWith('user-1', 0, null, undefined);
   fireEvent.press(screen.getByRole('button', { name: 'View team progress' }));
-  expect(mockPopTo).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'friend-1' });
+  expect(mockPopTo).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'friend-1', challengeName: 'Morning Movers' });
 });
 
 it('shows the running time needed and confirms qualification before the workout is saved', async () => {
@@ -100,6 +106,20 @@ it('shows the running time needed and confirms qualification before the workout 
   fireEvent.press(screen.getByRole('button', { name: 'Save workout' }));
   expect(await screen.findByText('This workout meets today’s streak goal.')).toBeTruthy();
   expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ activity_type: 'run', duration_minutes: 20, steps: 7500 }));
+});
+
+it('ends a saved workout with the points earned, and the streak only once the database confirms it', async () => {
+  mockStreak = { current_streak: 4, last_active_date: '2020-01-01' };
+  const { rerender } = renderLogWorkout();
+  fireEvent.press(screen.getByText('Run'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '65');
+  fireEvent.press(screen.getByRole('button', { name: 'Save workout' }));
+  expect(await screen.findByText('+3 pts to your total')).toBeTruthy();
+  expect(mockRefreshStreak).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/day streak/)).toBeNull();
+  mockStreak = { current_streak: 5, last_active_date: toLocalDate(new Date()) };
+  rerender(logWorkoutScreen());
+  expect(screen.getByText('🔥 5-day streak')).toBeTruthy();
 });
 
 it('shows the last step needed for a walk without opening optional details', () => {

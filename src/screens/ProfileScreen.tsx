@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  StatusBar, RefreshControl, Alert, Switch,
+  StatusBar, RefreshControl, Alert, Switch, Platform,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -331,7 +331,7 @@ export default function ProfileScreen() {
 
         <View style={s.sectionHeader}>
           <Text style={s.sectionLabel}>Auto-sync</Text>
-          <TouchableOpacity onPress={() => navigation.navigate('ConnectDevices')}>
+          <TouchableOpacity style={s.manageLink} accessibilityRole="button" onPress={() => navigation.navigate('ConnectDevices')}>
             <Text style={s.editLink}>Manage →</Text>
           </TouchableOpacity>
         </View>
@@ -370,7 +370,7 @@ export default function ProfileScreen() {
           <>
             <Text style={s.sectionLabel}>Recent challenges</Text>
             {myChallenges.slice(0, 5).map(c => (
-              <TouchableOpacity key={c.id} style={s.challengeRow} accessibilityRole="button" onPress={() => navigation.navigate('ChallengeDetail', { challengeId: c.id })}>
+              <TouchableOpacity key={c.id} style={s.challengeRow} accessibilityRole="button" onPress={() => navigation.navigate('ChallengeDetail', { challengeId: c.id, challengeName: c.name })}>
                 <View style={{ flex: 1 }}>
                   <Text style={s.challengeName} numberOfLines={1}>{c.name}</Text>
                   <Text style={s.challengeMeta}>
@@ -420,6 +420,7 @@ export default function ProfileScreen() {
               trackColor={{ false: C.border, true: C.primary + '99' }}
               thumbColor={streakReminder ? C.primary : C.muted}
               accessibilityLabel="Streak reminder"
+              style={Platform.OS === 'android' && { minHeight: 48 }}
             />
           </View>
         </View>
@@ -479,7 +480,8 @@ const s = StyleSheet.create({
   upgradeBtn: { minHeight: 44, flexShrink: 1, justifyContent: 'center', paddingHorizontal: 8 },
   upgradeBtnText: { fontSize: 12, fontWeight: '700', fontFamily: F.bold, color: C.primary },
   sectionLabel: { fontSize: 11, fontWeight: '700', fontFamily: F.bold, color: C.muted, letterSpacing: 1.4, textTransform: 'uppercase', marginBottom: 11 },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 11 },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  manageLink: { minHeight: 48, justifyContent: 'center' },
   editLink: { color: C.primary, fontSize: 13, fontWeight: '700', fontFamily: F.bold },
 
   statsGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 4, marginBottom: 22, borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border },

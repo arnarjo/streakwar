@@ -100,7 +100,7 @@ const s = StyleSheet.create({
   primaryText: { color: C.onPrimary, fontFamily: F.bold, fontSize: 16, flex: 1 },
   primaryArrow: { color: C.onPrimary, fontFamily: F.bold, fontSize: 22 },
   secondary: {
-    minHeight: 46, alignItems: 'center', justifyContent: 'center',
+    minHeight: 48, alignItems: 'center', justifyContent: 'center',
     borderWidth: 1, borderColor: C.borderAlt, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 10,
   },
   secondaryText: { color: C.text, fontFamily: F.bold, fontSize: 15 },

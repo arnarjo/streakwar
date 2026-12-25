@@ -236,7 +236,7 @@ const s = StyleSheet.create({
     borderTopRightRadius: 12, borderBottomRightRadius: 12, paddingHorizontal: 14, paddingVertical: 14, justifyContent: 'center',
   },
   eyeIcon: { fontSize: 13, fontFamily: F.bold, color: C.primary },
-  forgotBtn: { alignSelf: 'flex-end', marginBottom: 20, marginTop: -4 },
+  forgotBtn: { alignSelf: 'flex-end', minHeight: 48, justifyContent: 'center', marginBottom: 8, marginTop: -16 },
   forgotText: { color: C.primary, fontSize: 13, fontWeight: '600', fontFamily: F.medium },
   loginBtn: { backgroundColor: C.primary, borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
   btnDisabled: { opacity: 0.6 },

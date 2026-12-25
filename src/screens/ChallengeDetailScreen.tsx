@@ -19,6 +19,7 @@ import { toLocalDate } from '../lib/dateUtils';
 import { useChallengeMessages, TRASH_TALK_MESSAGES } from '../hooks/useChallengeMessages';
 import WorkoutPostCard from '../components/WorkoutPostCard';
 import ShareCard from '../components/ShareCard';
+import { SkeletonPulse } from '../components/SkeletonPulse';
 import type { FitnessChallenge } from '../types/database';
 import { ACTIVITY_LABELS, SCORING_MODE_LABELS } from '../types/database';
 import { format, parseISO } from 'date-fns';
@@ -164,10 +165,30 @@ export default function ChallengeDetailScreen() {
     );
   }
 
-  if (!challenge) return (
-    <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }}>
-      <ActivityIndicator color={C.success} size="large" />
+  const navBar = (
+    <View style={s.navBar}>
+      <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Back">
+        <Text style={s.backText}>←</Text>
+      </TouchableOpacity>
+      <Text style={s.navTitle} numberOfLines={1} accessibilityRole="header">{challengeName ?? route.params.challengeName ?? 'Challenge'}</Text>
+      {!!challenge && (
+        <TouchableOpacity onPress={shareInvite} style={s.shareBtn} accessibilityRole="button" accessibilityLabel="Share invite code">
+          <Text style={s.shareText}>Share</Text>
+        </TouchableOpacity>
+      )}
     </View>
+  );
+
+  if (!challenge) return (
+    <SafeAreaView style={s.container} edges={['top', 'bottom']}>
+      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+      {navBar}
+      <View style={s.loading} accessible accessibilityRole="progressbar" accessibilityLabel="Loading challenge">
+        <SkeletonPulse height={56} radius={12} />
+        <SkeletonPulse height={132} radius={16} />
+        {[0, 1, 2].map(row => <SkeletonPulse key={row} height={62} radius={12} />)}
+      </View>
+    </SafeAreaView>
   );
 
   const board = standings.snapshot;
@@ -185,16 +206,7 @@ export default function ChallengeDetailScreen() {
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
 
-      {/* Nav bar */}
-      <View style={s.navBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Back">
-          <Text style={s.backText}>←</Text>
-        </TouchableOpacity>
-        <Text style={s.navTitle} numberOfLines={1} accessibilityRole="header">{challenge.name}</Text>
-        <TouchableOpacity onPress={shareInvite} style={s.shareBtn} accessibilityRole="button" accessibilityLabel="Share invite code">
-          <Text style={s.shareText}>Share</Text>
-        </TouchableOpacity>
-      </View>
+      {navBar}
 
       {/* Icon above a one-word label keeps all four tabs on screen at large font sizes */}
       <View style={s.tabs}>
@@ -511,9 +523,10 @@ export default function ChallengeDetailScreen() {
 }
 
 const s = StyleSheet.create({
-  feedRetry: { padding: 12, minHeight: 44, justifyContent: 'center' },
+  feedRetry: { padding: 12, minHeight: 48, justifyContent: 'center' },
   feedRetryText: { color: C.primary, fontFamily: F.bold },
   container: { flex: 1, backgroundColor: C.bg },
+  loading: { paddingHorizontal: 16, gap: 12 },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -521,10 +534,10 @@ const s = StyleSheet.create({
     paddingVertical: 12,
     gap: 8,
   },
-  backBtn: { padding: 12, minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+  backBtn: { padding: 12, minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center' },
   backText: { fontSize: 22, color: C.text },
   navTitle: { flex: 1, fontSize: 17, fontWeight: '700', fontFamily: F.bold, color: C.text },
-  shareBtn: { padding: 4 },
+  shareBtn: { minHeight: 48, minWidth: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4 },
   shareText: { color: C.primary, fontWeight: '700', fontFamily: F.bold, fontSize: 14 },
 
   tabs: {
