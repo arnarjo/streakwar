@@ -96,13 +96,13 @@ export default function ChallengeDetailScreen() {
   useEffect(() => {
     if (!route.params.justJoined || !canCheckIn || !userId) return;
     let active = true;
-    fetchUncountedWorkouts(userId, today).then(workouts => {
+    fetchUncountedWorkouts(userId, today, challengeId).then(workouts => {
       if (!active || askedToCount.current || !workouts.length) return;
       askedToCount.current = true;
       const it = workouts.length === 1 ? 'it' : 'them';
       const names = workouts.map(workout => ACTIVITY_LABELS[workout.activity_type].split(' ').slice(1).join(' ')).join(', ');
       const count = (): Promise<void> => countWorkoutsInChallenge(workouts.map(workout => workout.id), challengeId).then(onRefresh, () => {
-        Alert.alert('Could not count today’s activity', 'It is still saved as personal.', [
+        Alert.alert('Could not count today’s activity', 'Your workout is still saved.', [
           { text: 'Not now', style: 'cancel' },
           { text: 'Try again', onPress: count },
         ]);
@@ -110,7 +110,7 @@ export default function ChallengeDetailScreen() {
       Alert.alert(
         workouts.length === 1 ? 'Count today’s workout?' : `Count today’s ${workouts.length} workouts?`,
         `Already logged today: ${names}. If you count ${it} in “${challengeName}”, everyone in the challenge can see ${it}.`,
-        [{ text: 'Keep personal', style: 'cancel' }, { text: `Count ${it}`, onPress: count }],
+        [{ text: 'Not now', style: 'cancel' }, { text: `Count ${it}`, onPress: count }],
       );
     }).catch(() => {}); // The challenge works without this offer.
     return () => { active = false; };

@@ -144,6 +144,8 @@ export interface WorkoutPost {
   steps: number | null;
   source: WorkoutSource;
   external_activity_id: string | null;
+  // Set on a copy that makes the workout count in one more challenge.
+  parent_workout_id: string | null;
   caption: string | null;
   media_url: string | null;
   media_type: 'photo' | 'video' | null;

@@ -298,7 +298,7 @@ it('collapses four walks from yesterday, keeps shared posts visible and opens ea
   mockSynced = Array.from({ length: 5 }, (_, index): WorkoutPost => ({
     id: String(index), user_id: 'runner', activity_type: 'walk', source: 'health_connect',
     caption: `Walk ${index + 1}`, workout_date: toLocalDate(index === 4 ? older : yesterday), posted_at: now.toISOString(),
-    challenge_id: null, external_activity_id: null, media_type: null, media_url: null, calories: null,
+    challenge_id: null, external_activity_id: null, parent_workout_id: null, media_type: null, media_url: null, calories: null,
     steps: null, points_awarded: 1, duration_minutes: 11, distance_km: 0.7875426211255145,
   }));
   mockFeed = Array.from({ length: 6 }, (_, i) => ({
@@ -345,7 +345,7 @@ it('sets a reachable next day from yesterday’s walks and keeps older shared wo
   const walk: WorkoutPost = {
     id: 'walk', user_id: 'runner', activity_type: 'walk', source: 'health_connect', challenge_id: null,
     workout_date: day, posted_at: yesterday.toISOString(), duration_minutes: 88, distance_km: 4.17,
-    points_awarded: 1, external_activity_id: null, media_type: null, media_url: null, steps: null, calories: null, caption: null,
+    points_awarded: 1, external_activity_id: null, parent_workout_id: null, media_type: null, media_url: null, steps: null, calories: null, caption: null,
   };
   mockSynced = [walk];
   mockFeed = [{ ...walk, id: 'old', source: 'manual', posted_at: '2020-01-01T12:00:00Z', caption: 'My old workout' }];
