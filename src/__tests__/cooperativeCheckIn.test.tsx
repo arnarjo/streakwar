@@ -1,6 +1,6 @@
 import React from 'react';
-import { Alert } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Alert, Keyboard, Platform } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import LogWorkoutScreen from '../screens/LogWorkoutScreen';
 import { CooperativeGoalCard } from '../components/CooperativeGoalCard';
@@ -113,6 +113,26 @@ it('asks for duration, steps or distance before a new workout can be saved', asy
   expect(screen.queryByText('Add duration, steps or distance to save.')).toBeNull();
   fireEvent.press(screen.getByText('Save workout'));
   await waitFor(() => expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ distance_km: 2, calories: 120 })));
+});
+
+it('hides the missing-numbers line while the Android keyboard is open, so it cannot cover the field', () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'android');
+  const listeners: Record<string, (e: unknown) => void> = {};
+  const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, cb: (e: unknown) => void) => {
+    listeners[event] = cb;
+    return { remove: jest.fn() };
+  }) as never);
+  try {
+    renderLogWorkout();
+    fireEvent.press(screen.getByText('Walk'));
+    act(() => listeners.keyboardDidShow({ endCoordinates: { height: 280 } }));
+    expect(screen.queryByText('Add duration, steps or distance to save.')).toBeNull();
+    act(() => listeners.keyboardDidHide({ endCoordinates: { height: 0 } }));
+    expect(screen.getByText('Add duration, steps or distance to save.')).toBeTruthy();
+  } finally {
+    addListener.mockRestore();
+    os.restore();
+  }
 });
 
 it('does not let an edit empty a workout', async () => {

@@ -18,6 +18,7 @@ import { ACTIVITY_LABELS, ACTIVITY_OPTIONS } from '../types/database';
 import type { ActivityType } from '../types/database';
 import { scheduleStreakReminder } from '../lib/streakNotification';
 import { useStreaks } from '../hooks/useStreaks';
+import { useKeyboardInset } from '../hooks/useKeyboardInset';
 import { format, parseISO } from 'date-fns';
 import { C, F, a } from '../theme';
 import { cooperativeCheckInMessage, countCooperativeWorkouts, fetchCooperativeProgress } from '../lib/cooperativeChallenge';
@@ -48,6 +49,7 @@ export default function LogWorkoutScreen() {
   const { logWorkout, updateWorkout, pickMedia } = useWorkoutFeed(profile?.id ?? '', { live: false });
   const { myChallenges } = useFitnessChallenges(profile?.id ?? '');
   const { streak, refreshStreak } = useStreaks(profile?.id ?? '');
+  const keyboardOpen = useKeyboardInset() > 0;
 
   const [activityType, setActivityType] = useState<ActivityType | null>(editWorkout?.activity_type ?? null);
   const [duration, setDuration] = useState(editWorkout?.duration_minutes != null ? String(editWorkout.duration_minutes) : '');
@@ -552,7 +554,8 @@ export default function LogWorkoutScreen() {
 
         </ScrollView>)}
         <View style={s.footer}>
-          {!!missing && <Text style={s.destinationNote} accessibilityLiveRegion="polite">{missing}</Text>}
+          {/* Above an open keyboard this line would cover the field being filled in. */}
+          {!!missing && !keyboardOpen && <Text style={s.destinationNote} accessibilityLiveRegion="polite">{missing}</Text>}
           <TouchableOpacity
             style={[s.saveBigBtn, (saving || !!missing) && { opacity: 0.5 }]}
             onPress={handleSave}
