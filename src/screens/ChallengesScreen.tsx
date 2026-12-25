@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity,
-  StatusBar, TextInput, Alert, Modal, KeyboardAvoidingView, Platform, Share, ScrollView,
+  StatusBar, TextInput, Alert, Modal, KeyboardAvoidingView, Platform, Share,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -154,13 +154,13 @@ export default function ChallengesScreen() {
         </View>
         <Text style={s.quickBannerArrow}>→</Text>
       </TouchableOpacity>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabScroller} contentContainerStyle={s.tabs}>
+      <View style={s.tabs}>
         {(Object.keys(TAB_LABELS) as Tab[]).map(t => (
           <TouchableOpacity key={t} style={[s.tab, tab === t && s.tabActive]} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
             <Text style={[s.tabText, tab === t && s.tabTextActive]}>{TAB_LABELS[t]}</Text>
           </TouchableOpacity>
         ))}
-      </ScrollView>
+      </View>
     </>
   );
 
@@ -347,9 +347,9 @@ const s = StyleSheet.create({
   joinBtnText: { color: C.text, fontFamily: F.bold, fontSize: 13 },
   createBtn: { minHeight: 44, justifyContent: 'center', backgroundColor: C.primary, borderRadius: 11, paddingHorizontal: 13 },
   createBtnText: { color: C.onPrimary, fontFamily: F.bold, fontSize: 13 },
-  tabScroller: { flexGrow: 0, marginHorizontal: 20, marginBottom: 14 },
-  tabs: { flexGrow: 1, backgroundColor: C.card, borderRadius: 13, padding: 3, gap: 3 },
-  tab: { flexGrow: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10 },
+  // Wraps to a second row when large fonts leave no room, so no tab is ever cut off.
+  tabs: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: 20, marginBottom: 14, backgroundColor: C.card, borderRadius: 13, padding: 3, gap: 3 },
+  tab: { flexGrow: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, paddingVertical: 8, borderRadius: 10 },
   tabActive: { backgroundColor: C.surface },
   tabText: { fontSize: 13, color: C.muted, fontFamily: F.medium },
   tabTextActive: { color: C.text, fontFamily: F.bold },
