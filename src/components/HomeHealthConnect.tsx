@@ -56,7 +56,7 @@ const s = StyleSheet.create({
   setup: { gap: 5, alignItems: 'flex-start', marginTop: 5 },
   source: { color: C.warmText, fontFamily: F.bold, fontSize: 13 },
   detail: { color: C.warmMuted, fontFamily: F.ui, fontSize: 13, lineHeight: 18 },
-  action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 9 },
-  connect: { borderRadius: 12, backgroundColor: C.card, paddingHorizontal: 14 },
-  actionText: { color: C.primary, fontFamily: F.bold, fontSize: 14 },
+  action: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 9 },
+  connect: { borderRadius: 12, backgroundColor: C.card, borderWidth: 1, borderColor: C.borderAlt, paddingHorizontal: 14 },
+  actionText: { color: C.text, fontFamily: F.bold, fontSize: 14 },
 });

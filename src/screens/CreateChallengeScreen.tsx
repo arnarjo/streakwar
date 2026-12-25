@@ -27,7 +27,7 @@ const CHALLENGE_TEMPLATES: Array<{
 }> = [
   { icon: '💪', label: '30 Days', name: '30 Day Fitness', days: 30, scoring: ['workouts'], pw: '1' },
   { icon: '👟', label: 'Steps', name: 'Step Warriors', days: 14, scoring: ['steps'], ps: '1' },
-  { icon: '🏃', label: 'Running Week', name: 'Run This Week', days: 7, scoring: ['distance_km'], pk: '1' },
+  { icon: '🏃', label: 'Running', name: 'Run This Week', days: 7, scoring: ['distance_km'], pk: '1' },
   { icon: '🔥', label: 'HIIT', name: 'HIIT Week Blitz', days: 7, scoring: ['duration_min'], pd: '2' },
 ];
 const MAX_PARTICIPANT_OPTIONS: Array<{ label: string; value: number | null }> = [
@@ -61,6 +61,7 @@ export default function CreateChallengeScreen() {
   // Step 1 – Basics
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [showDescription, setShowDescription] = useState(false);
   const [startDate, setStartDate] = useState(new Date());
   const [endDate, setEndDate] = useState(addDays(new Date(), 29));
   const [showStartPicker, setShowStartPicker] = useState(false);
@@ -162,7 +163,7 @@ export default function CreateChallengeScreen() {
         Alert.alert('Could not create challenge', error);
       } else if (challenge) {
         navigation.goBack();
-        navigation.navigate('ChallengeDetail', { challengeId: challenge.id });
+        navigation.navigate('ChallengeDetail', { challengeId: challenge.id, challengeName: challenge.name, justJoined: true });
       }
     } catch {
       Alert.alert('Creation unconfirmed', 'Check your challenges before trying again.');
@@ -186,7 +187,7 @@ export default function CreateChallengeScreen() {
 
         {/* Header */}
         <View style={s.header}>
-          <TouchableOpacity onPress={() => step === 1 ? navigation.goBack() : setStep((step - 1) as Step)}>
+          <TouchableOpacity style={s.headerAction} accessibilityRole="button" onPress={() => step === 1 ? navigation.goBack() : setStep((step - 1) as Step)}>
             <Text style={s.backText}>{step === 1 ? 'Cancel' : '← Back'}</Text>
           </TouchableOpacity>
           <Text style={s.title}>New Challenge</Text>
@@ -212,7 +213,7 @@ export default function CreateChallengeScreen() {
               {/* Quick templates */}
               <View style={s.inputGroup}>
                 <Text style={s.label}>QUICK SETUP</Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {CHALLENGE_TEMPLATES.map(t => (
                     <TouchableOpacity
                       key={t.label}
@@ -220,7 +221,7 @@ export default function CreateChallengeScreen() {
                       onPress={() => applyTemplate(t)}
                     >
                       <Text style={s.templateIcon}>{t.icon}</Text>
-                      <Text style={s.templateLabel} numberOfLines={1} adjustsFontSizeToFit>{t.label}</Text>
+                      <Text style={s.templateLabel}>{t.label}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -245,7 +246,45 @@ export default function CreateChallengeScreen() {
                     );
                   })}
                 </View>
+                {durationPreset !== null && (
+                  <Text style={s.dateSummary}>{format(startDate, 'MMM d')} – {format(endDate, 'MMM d, yyyy')}</Text>
+                )}
               </View>
+
+              {durationPreset === null && (
+                <>
+                  <View style={s.inputGroup}>
+                    <Text style={s.label}>START DATE</Text>
+                    <TouchableOpacity style={s.dateBtn} onPress={() => setShowStartPicker(!showStartPicker)}>
+                      <Text style={s.dateBtnText}>📅 {format(startDate, 'EEEE, MMMM d, yyyy')}</Text>
+                    </TouchableOpacity>
+                    {showStartPicker && (
+                      <DateTimePicker
+                        value={startDate}
+                        mode="date"
+                        display={Platform.OS === 'ios' ? 'inline' : 'default'}
+                        onChange={(_, d) => { setShowStartPicker(false); if (d) { setStartDate(d); setDurationPreset(null); if (d >= endDate) setEndDate(addDays(d, 29)); } }}
+                      />
+                    )}
+                  </View>
+
+                  <View style={s.inputGroup}>
+                    <Text style={s.label}>END DATE</Text>
+                    <TouchableOpacity style={s.dateBtn} onPress={() => setShowEndPicker(!showEndPicker)}>
+                      <Text style={s.dateBtnText}>🏁 {format(endDate, 'EEEE, MMMM d, yyyy')}</Text>
+                    </TouchableOpacity>
+                    {showEndPicker && (
+                      <DateTimePicker
+                        value={endDate}
+                        mode="date"
+                        display={Platform.OS === 'ios' ? 'inline' : 'default'}
+                        minimumDate={addDays(startDate, 1)}
+                        onChange={(_, d) => { setShowEndPicker(false); if (d) { setEndDate(d); setDurationPreset(null); } }}
+                      />
+                    )}
+                  </View>
+                </>
+              )}
 
               <View style={s.inputGroup}>
                 <Text style={s.label}>CHALLENGE NAME *</Text>
@@ -259,48 +298,24 @@ export default function CreateChallengeScreen() {
                 />
               </View>
 
-              <View style={s.inputGroup}>
-                <Text style={s.label}>DESCRIPTION (optional)</Text>
-                <TextInput
-                  style={[s.input, { minHeight: 80, textAlignVertical: 'top' }]}
-                  placeholder="Describe the challenge..."
-                  placeholderTextColor={C.muted}
-                  value={description}
-                  onChangeText={setDescription}
-                  multiline
-                />
-              </View>
-
-              <View style={s.inputGroup}>
-                <Text style={s.label}>START DATE</Text>
-                <TouchableOpacity style={s.dateBtn} onPress={() => setShowStartPicker(!showStartPicker)}>
-                  <Text style={s.dateBtnText}>📅 {format(startDate, 'EEEE, MMMM d, yyyy')}</Text>
-                </TouchableOpacity>
-                {showStartPicker && (
-                  <DateTimePicker
-                    value={startDate}
-                    mode="date"
-                    display={Platform.OS === 'ios' ? 'inline' : 'default'}
-                    onChange={(_, d) => { setShowStartPicker(false); if (d) { setStartDate(d); setDurationPreset(null); if (d >= endDate) setEndDate(addDays(d, 29)); } }}
+              {showDescription ? (
+                <View style={s.inputGroup}>
+                  <Text style={s.label}>DESCRIPTION (optional)</Text>
+                  <TextInput
+                    style={[s.input, { minHeight: 80, textAlignVertical: 'top' }]}
+                    placeholder="Describe the challenge..."
+                    placeholderTextColor={C.muted}
+                    value={description}
+                    onChangeText={setDescription}
+                    multiline
+                    autoFocus={!description}
                   />
-                )}
-              </View>
-
-              <View style={s.inputGroup}>
-                <Text style={s.label}>END DATE</Text>
-                <TouchableOpacity style={s.dateBtn} onPress={() => setShowEndPicker(!showEndPicker)}>
-                  <Text style={s.dateBtnText}>🏁 {format(endDate, 'EEEE, MMMM d, yyyy')}</Text>
+                </View>
+              ) : (
+                <TouchableOpacity style={s.headerAction} accessibilityRole="button" onPress={() => setShowDescription(true)}>
+                  <Text style={s.addDescription}>+ Add a description</Text>
                 </TouchableOpacity>
-                {showEndPicker && (
-                  <DateTimePicker
-                    value={endDate}
-                    mode="date"
-                    display={Platform.OS === 'ios' ? 'inline' : 'default'}
-                    minimumDate={addDays(startDate, 1)}
-                    onChange={(_, d) => { setShowEndPicker(false); if (d) { setEndDate(d); setDurationPreset(null); } }}
-                  />
-                )}
-              </View>
+              )}
             </>
           )}
 
@@ -518,10 +533,12 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingVertical: 4,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
   },
+  headerAction: { minWidth: 80, minHeight: 48, justifyContent: 'center' },
+  addDescription: { color: C.text, fontSize: 14, fontWeight: '700' },
   backText: { color: C.muted, fontSize: 14, fontWeight: '600' },
   title: { fontSize: 17, fontWeight: '800', color: C.text },
 
@@ -565,12 +582,13 @@ const s = StyleSheet.create({
   scroll: { padding: 20, paddingBottom: 60 },
   inputGroup: { marginBottom: 18 },
   templateBtn: {
-    flex: 1, backgroundColor: C.card, borderWidth: 1, borderColor: C.border,
-    borderRadius: 12, paddingVertical: 10, alignItems: 'center', gap: 4,
+    flexGrow: 1, backgroundColor: C.card, borderWidth: 1, borderColor: C.border,
+    borderRadius: 12, paddingVertical: 10, paddingHorizontal: 8, alignItems: 'center', gap: 4,
   },
   templateIcon: { fontSize: 20 },
   templateLabel: { fontSize: 11, fontWeight: '700', color: C.muted, letterSpacing: 0.5 },
   label: { fontSize: 11, fontWeight: '700', color: C.muted, letterSpacing: 1.5, marginBottom: 8 },
+  dateSummary: { fontSize: 14, color: C.text2, marginTop: 10 },
   hint: { fontSize: 12, color: C.muted, marginTop: 5 },
   input: {
     backgroundColor: C.card,

@@ -1,34 +1,40 @@
 import React from 'react';
-import { Alert } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Alert, Keyboard, Platform } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import LogWorkoutScreen from '../screens/LogWorkoutScreen';
 import { CooperativeGoalCard } from '../components/CooperativeGoalCard';
 import { scheduleStreakReminder } from '../lib/streakNotification';
+import { toLocalDate } from '../lib/dateUtils';
 import type { FitnessChallenge } from '../types/database';
 
 const mockLogWorkout = jest.fn();
+const mockUpdateWorkout = jest.fn();
+const teamParams = { challengeId: 'friend-1', challengeName: 'Morning Movers', cooperativeGoal: 3 };
+let mockParams: object = teamParams;
 const mockGoBack = jest.fn();
 const mockPopTo = jest.fn();
 const mockRefreshProfile = jest.fn();
 let mockDayCount = 1;
+let mockStreak: { current_streak: number; last_active_date: string } | null = null;
+const mockRefreshStreak = jest.fn();
 let mockChallenges: FitnessChallenge[] = [];
 
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ goBack: mockGoBack, popTo: mockPopTo }),
-  useRoute: () => ({ params: { challengeId: 'friend-1', challengeName: 'Morning Movers', cooperativeGoal: 3 } }),
+  useRoute: () => ({ params: mockParams }),
 }));
 jest.mock('../hooks/useAuth', () => ({
   useAuth: () => ({ profile: { id: 'user-1' }, refreshProfile: mockRefreshProfile }),
 }));
 jest.mock('../hooks/useWorkoutFeed', () => ({
-  useWorkoutFeed: () => ({ logWorkout: mockLogWorkout }),
+  useWorkoutFeed: () => ({ logWorkout: mockLogWorkout, updateWorkout: mockUpdateWorkout }),
 }));
 jest.mock('../hooks/useFitnessChallenges', () => ({
   useFitnessChallenges: () => ({ myChallenges: mockChallenges }),
 }));
 jest.mock('../hooks/useStreaks', () => ({
-  useStreaks: () => ({ streak: null }),
+  useStreaks: () => ({ streak: mockStreak, refreshStreak: mockRefreshStreak }),
 }));
 jest.mock('../lib/streakNotification', () => ({
   scheduleStreakReminder: jest.fn().mockResolvedValue(undefined),
@@ -50,41 +56,96 @@ jest.mock('../lib/supabase', () => {
   };
 });
 
-function renderLogWorkout() {
-  return render(
+function logWorkoutScreen() {
+  return (
     <SafeAreaProvider initialMetrics={{
       frame: { x: 0, y: 0, width: 360, height: 800 },
       insets: { top: 0, left: 0, right: 0, bottom: 0 },
     }}>
       <LogWorkoutScreen />
-    </SafeAreaProvider>,
+    </SafeAreaProvider>
   );
 }
+const renderLogWorkout = () => render(logWorkoutScreen());
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockDayCount = 1;
+  mockStreak = null;
+  mockRefreshStreak.mockResolvedValue(undefined);
   mockChallenges = [];
   mockLogWorkout.mockResolvedValue({ error: null });
+  mockUpdateWorkout.mockResolvedValue({ error: null });
+  mockParams = teamParams;
 });
 
-it('saves an activity-only workout and opens the selected team from the receipt', async () => {
+it('saves a short workout and opens the selected team from the receipt', async () => {
   renderLogWorkout();
   expect(screen.getByText('Shared with this challenge. Each date counts once.')).toBeTruthy();
   expect(screen.getByLabelText('Duration in minutes')).toBeTruthy();
   expect(screen.getByLabelText('Steps')).toBeTruthy();
   expect(screen.queryByPlaceholderText('5.0')).toBeNull();
   fireEvent.press(screen.getByText('Walk'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '5');
   fireEvent.press(screen.getByText('Save workout'));
   await waitFor(() => expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({
     activity_type: 'walk', cooperative: true, challenge_id: 'friend-1',
-    duration_minutes: null, imageUri: undefined,
+    duration_minutes: 5, imageUri: undefined,
   })));
   expect(await screen.findByText('2 of 3 active days toward your team goal.')).toBeTruthy();
   expect(screen.getByText('Today’s streak goal is still open.')).toBeTruthy();
   expect(scheduleStreakReminder).toHaveBeenCalledWith('user-1', 0, null, undefined);
   fireEvent.press(screen.getByRole('button', { name: 'View team progress' }));
-  expect(mockPopTo).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'friend-1' });
+  expect(mockPopTo).toHaveBeenCalledWith('ChallengeDetail', { challengeId: 'friend-1', challengeName: 'Morning Movers' });
+});
+
+it('asks for duration, steps or distance before a new workout can be saved', async () => {
+  renderLogWorkout();
+  expect(screen.getByText('Choose an activity to save.')).toBeTruthy();
+  fireEvent.press(screen.getByText('Walk'));
+  fireEvent.press(screen.getByText('Add details or a photo'));
+  fireEvent.changeText(screen.getByPlaceholderText('300'), '120');
+  expect(screen.getByText('Add duration, steps or distance to save.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Save workout' })).toBeDisabled();
+  fireEvent.press(screen.getByText('Save workout'));
+  expect(mockLogWorkout).not.toHaveBeenCalled();
+  fireEvent.changeText(screen.getByPlaceholderText('5.0'), '2');
+  expect(screen.queryByText('Add duration, steps or distance to save.')).toBeNull();
+  fireEvent.press(screen.getByText('Save workout'));
+  await waitFor(() => expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ distance_km: 2, calories: 120 })));
+});
+
+it('hides the missing-numbers line while the Android keyboard is open, so it cannot cover the field', () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'android');
+  const listeners: Record<string, (e: unknown) => void> = {};
+  const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, cb: (e: unknown) => void) => {
+    listeners[event] = cb;
+    return { remove: jest.fn() };
+  }) as never);
+  try {
+    renderLogWorkout();
+    fireEvent.press(screen.getByText('Walk'));
+    act(() => listeners.keyboardDidShow({ endCoordinates: { height: 280 } }));
+    expect(screen.queryByText('Add duration, steps or distance to save.')).toBeNull();
+    act(() => listeners.keyboardDidHide({ endCoordinates: { height: 0 } }));
+    expect(screen.getByText('Add duration, steps or distance to save.')).toBeTruthy();
+  } finally {
+    addListener.mockRestore();
+    os.restore();
+  }
+});
+
+it('does not let an edit empty a workout', async () => {
+  mockParams = { editWorkout: { id: 'post-1', activity_type: 'run', duration_minutes: 30, workout_date: '2026-12-01' } };
+  renderLogWorkout();
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '');
+  expect(screen.getByText('Add duration, steps or distance to save.')).toBeTruthy();
+  fireEvent.press(screen.getByText('Save changes'));
+  expect(mockUpdateWorkout).not.toHaveBeenCalled();
+  fireEvent.changeText(screen.getByLabelText('Steps'), '4000');
+  fireEvent.press(screen.getByText('Save changes'));
+  await waitFor(() => expect(mockUpdateWorkout).toHaveBeenCalledWith('post-1', expect.objectContaining({ duration_minutes: null, steps: 4000 })));
+  expect(await screen.findByText('Workout updated')).toBeTruthy();
 });
 
 it('shows the running time needed and confirms qualification before the workout is saved', async () => {
@@ -100,6 +161,20 @@ it('shows the running time needed and confirms qualification before the workout 
   fireEvent.press(screen.getByRole('button', { name: 'Save workout' }));
   expect(await screen.findByText('This workout meets today’s streak goal.')).toBeTruthy();
   expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ activity_type: 'run', duration_minutes: 20, steps: 7500 }));
+});
+
+it('ends a saved workout with the points earned, and the streak only once the database confirms it', async () => {
+  mockStreak = { current_streak: 4, last_active_date: '2020-01-01' };
+  const { rerender } = renderLogWorkout();
+  fireEvent.press(screen.getByText('Run'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '65');
+  fireEvent.press(screen.getByRole('button', { name: 'Save workout' }));
+  expect(await screen.findByText('+3 pts to your total')).toBeTruthy();
+  expect(mockRefreshStreak).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/day streak/)).toBeNull();
+  mockStreak = { current_streak: 5, last_active_date: toLocalDate(new Date()) };
+  rerender(logWorkoutScreen());
+  expect(screen.getByText('🔥 5-day streak')).toBeTruthy();
 });
 
 it('shows the last step needed for a walk without opening optional details', () => {
@@ -145,6 +220,7 @@ it('offers confirmation after an interrupted save before showing a receipt', asy
   mockLogWorkout.mockResolvedValueOnce({ error: 'Unconfirmed save', unconfirmed: true });
   renderLogWorkout();
   fireEvent.press(screen.getByText('Walk'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '5');
   fireEvent.press(screen.getByText('Save workout'));
   expect(await screen.findByText('Retry save')).toBeTruthy();
   expect(screen.queryByText('Workout saved')).toBeNull();
@@ -157,6 +233,7 @@ it('explains why a second workout on the same date does not add a team day', asy
   mockDayCount = 2;
   renderLogWorkout();
   fireEvent.press(screen.getByText('Walk'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '5');
   fireEvent.press(screen.getByText('Save workout'));
   expect(await screen.findByText('This date already counted. 2 of 3 active days toward your team goal.')).toBeTruthy();
   fireEvent.press(screen.getByText('Done'));
@@ -170,6 +247,7 @@ it('lets people keep a workout personal even if they are in an active team chall
   renderLogWorkout();
   fireEvent.press(screen.getByRole('button', { name: 'Personal workout' }));
   fireEvent.press(screen.getByText('Walk'));
+  fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '5');
   fireEvent.press(screen.getByText('Save workout'));
   await screen.findByText('Workout saved');
   expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ challenge_id: null }));

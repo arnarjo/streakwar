@@ -22,6 +22,7 @@ const mockAddComment = jest.fn();
 let mockFeed: WorkoutPost[] = [];
 let mockSynced: WorkoutPost[] = [];
 let mockStreak: UserStreak | null = null;
+let mockCreatedAt = '2020-01-01T12:00:00Z';
 let mockChallenges: FitnessChallenge[] = [];
 let mockCheckedIn = false;
 let mockDaily: { steps: number | null; longestMinutes: number } | null = null;
@@ -45,7 +46,7 @@ jest.mock('../lib/supabase', () => ({
   supabase: { from: () => ({ select: () => ({ eq: async () => ({ data: [] }) }) }) },
 }));
 jest.mock('../hooks/useAuth', () => ({
-  useAuth: () => ({ profile: { id: 'runner', full_name: 'Alex Runner', total_points: 25 }, refreshProfile: mockRefresh }),
+  useAuth: () => ({ profile: { id: 'runner', full_name: 'Alex Runner', total_points: 25, created_at: mockCreatedAt }, refreshProfile: mockRefresh }),
 }));
 jest.mock('../hooks/useWorkoutFeed', () => ({
   useWorkoutFeed: (_userId: string, options?: { syncedThrough?: string | null }) => {
@@ -125,6 +126,7 @@ function homePhoto() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCreatedAt = '2020-01-01T12:00:00Z';
   mockStreak = null;
   mockFeed = [];
   mockSynced = [];
@@ -182,6 +184,13 @@ it('offers recovery on Home once and leaves it available after dismissing the po
   expect(mockConfirmFreeze).not.toHaveBeenCalled();
   fireEvent.press(screen.getByText('Restore your streak'));
   expect(alert).toHaveBeenCalledTimes(2);
+  await act(async () => {});
+});
+
+it('greets someone who signed up in the last day by name', async () => {
+  mockCreatedAt = new Date(Date.now() - 60_000).toISOString();
+  renderScreen(<HomeScreen />);
+  expect(screen.getByRole('header', { name: 'You’re in, Alex!' })).toBeTruthy();
   await act(async () => {});
 });
 
@@ -368,7 +377,7 @@ it('opens the right Together workout from Home and prioritizes progress after a 
   expect(screen.getByText('Team check-in complete.')).toBeTruthy();
   expect(homePhoto()).toBe(require('../../assets/home-in-progress.jpg'));
   fireEvent.press(screen.getByRole('button', { name: 'See team progress' }));
-  expect(mockNavigate).toHaveBeenLastCalledWith('ChallengeDetail', { challengeId: 'team' });
+  expect(mockNavigate).toHaveBeenLastCalledWith('ChallengeDetail', { challengeId: 'team', challengeName: 'Morning Movers' });
 });
 
 it('sends a preset from the signed-in feed and hides legacy free text', async () => {

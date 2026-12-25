@@ -19,11 +19,13 @@ import { toLocalDate } from '../lib/dateUtils';
 import { useChallengeMessages, TRASH_TALK_MESSAGES } from '../hooks/useChallengeMessages';
 import WorkoutPostCard from '../components/WorkoutPostCard';
 import ShareCard from '../components/ShareCard';
+import { SkeletonPulse } from '../components/SkeletonPulse';
 import type { FitnessChallenge } from '../types/database';
-import { SCORING_MODE_LABELS } from '../types/database';
+import { ACTIVITY_LABELS, SCORING_MODE_LABELS } from '../types/database';
 import { format, parseISO } from 'date-fns';
 import { C, F } from '../theme';
 import { formatChallengeInvite, getInitials } from '../lib/utils';
+import { countWorkoutsInChallenge, fetchUncountedWorkouts } from '../lib/workoutFeed';
 import { useChallengeStandings, STANDINGS_PAGE_SIZE } from '../hooks/useChallengeStandings';
 import { rankColor } from '../lib/rankUtils';
 
@@ -85,6 +87,35 @@ export default function ChallengeDetailScreen() {
     }
   }, [fetchFeed, loadChallenge, loadParticipants, refreshGoal]);
 
+  const userId = profile?.id;
+  const challengeName = challenge?.name;
+  const canCheckIn = !!challenge && challenge.status !== 'completed' && challenge.start_date <= today && today <= challenge.end_date;
+  const askedToCount = useRef(false);
+
+  // Someone who already trained today should not start a new challenge at zero. Always ask: the others will see the workout.
+  useEffect(() => {
+    if (!route.params.justJoined || !canCheckIn || !userId) return;
+    let active = true;
+    fetchUncountedWorkouts(userId, today).then(workouts => {
+      if (!active || askedToCount.current || !workouts.length) return;
+      askedToCount.current = true;
+      const it = workouts.length === 1 ? 'it' : 'them';
+      const names = workouts.map(workout => ACTIVITY_LABELS[workout.activity_type].split(' ').slice(1).join(' ')).join(', ');
+      const count = (): Promise<void> => countWorkoutsInChallenge(workouts.map(workout => workout.id), challengeId).then(onRefresh, () => {
+        Alert.alert('Could not count today’s activity', 'It is still saved as personal.', [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Try again', onPress: count },
+        ]);
+      });
+      Alert.alert(
+        workouts.length === 1 ? 'Count today’s workout?' : `Count today’s ${workouts.length} workouts?`,
+        `Already logged today: ${names}. If you count ${it} in “${challengeName}”, everyone in the challenge can see ${it}.`,
+        [{ text: 'Keep personal', style: 'cancel' }, { text: `Count ${it}`, onPress: count }],
+      );
+    }).catch(() => {}); // The challenge works without this offer.
+    return () => { active = false; };
+  }, [canCheckIn, challengeId, route.params.justJoined, today, userId]);
+
   async function shareInvite() {
     if (!challenge) return;
     await Share.share({
@@ -135,13 +166,32 @@ export default function ChallengeDetailScreen() {
     );
   }
 
-  if (!challenge) return (
-    <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }}>
-      <ActivityIndicator color={C.success} size="large" />
+  const navBar = (
+    <View style={s.navBar}>
+      <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Back">
+        <Text style={s.backText}>←</Text>
+      </TouchableOpacity>
+      <Text style={s.navTitle} numberOfLines={1} accessibilityRole="header">{challengeName ?? route.params.challengeName ?? 'Challenge'}</Text>
+      {!!challenge && (
+        <TouchableOpacity onPress={shareInvite} style={s.shareBtn} accessibilityRole="button" accessibilityLabel="Share invite code">
+          <Text style={s.shareText}>Share</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 
-  const canCheckIn = challenge.status !== 'completed' && challenge.start_date <= today && today <= challenge.end_date;
+  if (!challenge) return (
+    <SafeAreaView style={s.container} edges={['top', 'bottom']}>
+      <StatusBar barStyle="light-content" backgroundColor={C.bg} />
+      {navBar}
+      <View style={s.loading} accessible accessibilityRole="progressbar" accessibilityLabel="Loading challenge">
+        <SkeletonPulse height={56} radius={12} />
+        <SkeletonPulse height={132} radius={16} />
+        {[0, 1, 2].map(row => <SkeletonPulse key={row} height={62} radius={12} />)}
+      </View>
+    </SafeAreaView>
+  );
+
   const board = standings.snapshot;
   const myParticipant = board?.mine;
   const participants = board?.rows ?? [];
@@ -157,16 +207,7 @@ export default function ChallengeDetailScreen() {
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
 
-      {/* Nav bar */}
-      <View style={s.navBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn} accessibilityRole="button" accessibilityLabel="Back">
-          <Text style={s.backText}>←</Text>
-        </TouchableOpacity>
-        <Text style={s.navTitle} numberOfLines={1} accessibilityRole="header">{challenge.name}</Text>
-        <TouchableOpacity onPress={shareInvite} style={s.shareBtn} accessibilityRole="button" accessibilityLabel="Share invite code">
-          <Text style={s.shareText}>Share</Text>
-        </TouchableOpacity>
-      </View>
+      {navBar}
 
       {/* Icon above a one-word label keeps all four tabs on screen at large font sizes */}
       <View style={s.tabs}>
@@ -483,9 +524,10 @@ export default function ChallengeDetailScreen() {
 }
 
 const s = StyleSheet.create({
-  feedRetry: { padding: 12, minHeight: 44, justifyContent: 'center' },
+  feedRetry: { padding: 12, minHeight: 48, justifyContent: 'center' },
   feedRetryText: { color: C.primary, fontFamily: F.bold },
   container: { flex: 1, backgroundColor: C.bg },
+  loading: { paddingHorizontal: 16, gap: 12 },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -493,10 +535,10 @@ const s = StyleSheet.create({
     paddingVertical: 12,
     gap: 8,
   },
-  backBtn: { padding: 12, minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+  backBtn: { padding: 12, minHeight: 48, minWidth: 48, alignItems: 'center', justifyContent: 'center' },
   backText: { fontSize: 22, color: C.text },
   navTitle: { flex: 1, fontSize: 17, fontWeight: '700', fontFamily: F.bold, color: C.text },
-  shareBtn: { padding: 4 },
+  shareBtn: { minHeight: 48, minWidth: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4 },
   shareText: { color: C.primary, fontWeight: '700', fontFamily: F.bold, fontSize: 14 },
 
   tabs: {

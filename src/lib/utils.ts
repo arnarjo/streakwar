@@ -1,5 +1,5 @@
 export function formatChallengeInvite(name: string, code: string): string {
-  return `Join “${name}” on StreakWar!\n\nOpen Challenges, tap Code, and enter ${code}.`;
+  return `Join “${name}” on StreakWar!\n\nOpen Challenges, tap Join with code, and enter ${code}.`;
 }
 
 // Daily step summaries are activity totals, separate from individual workout sessions.

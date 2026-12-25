@@ -11,6 +11,25 @@ export function workoutPostQuery() {
   `);
 }
 
+// Workouts that can still be counted in a challenge: logged by hand, in no challenge yet, and without a photo.
+// Photos stay personal because they live in a bucket that team members cannot open.
+export async function fetchUncountedWorkouts(userId: string, date: string) {
+  const { data, error } = await supabase.from('workout_posts').select('id, activity_type')
+    .eq('user_id', userId).eq('workout_date', date).eq('source', 'manual')
+    .is('challenge_id', null).is('media_url', null).is('parent_workout_id', null)
+    .order('posted_at', { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as Pick<WorkoutPost, 'id' | 'activity_type'>[];
+}
+
+export async function countWorkoutsInChallenge(ids: string[], challengeId: string) {
+  const { data, error } = await supabase.from('workout_posts').update({ challenge_id: challengeId })
+    .in('id', ids).is('challenge_id', null).select('id');
+  if (error) throw error;
+  // Row-level security can filter an update to nothing without reporting an error.
+  if (!data?.length) throw new Error('No workout was updated');
+}
+
 // Keep each PostgREST URL bounded even for an unusually large synced day.
 export async function workoutInteractions(postIds: string[]) {
   const reactions: { post_id: string; reaction: string; user_id: string }[] = [];

@@ -74,7 +74,7 @@ export function RankingsTab({
               accessibilityLabel={isFollowing ? `Unfollow ${item.full_name ?? item.username}` : `Follow ${item.full_name ?? item.username}`}
               accessibilityRole="button"
             >
-              <Text style={[s.followBtnText, isFollowing && s.followingBtnText]}>
+              <Text style={s.followBtnText}>
                 {isFollowing ? '✓' : '+'}
               </Text>
             </TouchableOpacity>
@@ -166,12 +166,11 @@ const s = StyleSheet.create({
   ptsBadge:         { alignItems: 'flex-end' },
   pts:              { fontSize: 16, fontWeight: '900', fontFamily: F.disp, color: C.text },
   ptsLabel:         { fontSize: 11, color: C.muted, fontWeight: '600', fontFamily: F.medium },
-  followBtn:        { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.primary, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
-  followingBtn:     { backgroundColor: C.primary },
-  followBtnText:    { fontSize: 15, color: C.primary, fontWeight: '800', fontFamily: F.disp, lineHeight: 17 },
-  followingBtnText: { color: '#000' },
-  nudgeBtn:         { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.primary + '60', alignItems: 'center', justifyContent: 'center' },
-  nudgeBtnDone:     { backgroundColor: C.primary + '20', borderColor: C.primary },
+  followBtn:        { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.muted, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
+  followingBtn:     { backgroundColor: C.surface },
+  followBtnText:    { fontSize: 15, color: C.text, fontWeight: '800', fontFamily: F.disp, lineHeight: 17 },
+  nudgeBtn:         { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.muted, alignItems: 'center', justifyContent: 'center' },
+  nudgeBtnDone:     { backgroundColor: C.surface },
   nudgeBtnText:     { fontSize: 14, lineHeight: 16 },
   empty:            { alignItems: 'center', paddingTop: 64, gap: 12, paddingHorizontal: 32 },
   browse: { paddingHorizontal: 16, minHeight: 48, justifyContent: 'center', borderRadius: 12, backgroundColor: C.primary },

@@ -18,11 +18,13 @@ import { ACTIVITY_LABELS, ACTIVITY_OPTIONS } from '../types/database';
 import type { ActivityType } from '../types/database';
 import { scheduleStreakReminder } from '../lib/streakNotification';
 import { useStreaks } from '../hooks/useStreaks';
+import { useKeyboardInset } from '../hooks/useKeyboardInset';
 import { format, parseISO } from 'date-fns';
 import { C, F, a } from '../theme';
 import { cooperativeCheckInMessage, countCooperativeWorkouts, fetchCooperativeProgress } from '../lib/cooperativeChallenge';
 import { STREAK_STEP_GOAL, STREAK_WORKOUT_MINUTES } from '../lib/dailyStreak';
 import { toLocalDate } from '../lib/dateUtils';
+import { calculatePoints, formatPts } from '../lib/utils';
 
 let HapticsModule: any = null;
 try { HapticsModule = require('expo-haptics'); } catch {}
@@ -46,7 +48,8 @@ export default function LogWorkoutScreen() {
 
   const { logWorkout, updateWorkout, pickMedia } = useWorkoutFeed(profile?.id ?? '', { live: false });
   const { myChallenges } = useFitnessChallenges(profile?.id ?? '');
-  const { streak } = useStreaks(profile?.id ?? '');
+  const { streak, refreshStreak } = useStreaks(profile?.id ?? '');
+  const keyboardOpen = useKeyboardInset() > 0;
 
   const [activityType, setActivityType] = useState<ActivityType | null>(editWorkout?.activity_type ?? null);
   const [duration, setDuration] = useState(editWorkout?.duration_minutes != null ? String(editWorkout.duration_minutes) : '');
@@ -118,6 +121,11 @@ export default function LogWorkoutScreen() {
   const streakSecured = streak?.last_active_date === today;
   const durationVal = parseWorkoutNumber(duration);
   const stepsVal = parseWorkoutNumber(steps, true);
+  const distanceVal = parseWorkoutNumber(distance);
+  // Every saved workout earns a base point, so an empty one must not be saved.
+  const missing = !activityType ? 'Choose an activity to save.'
+    : durationVal === null && stepsVal === null && distanceVal === null ? 'Add duration, steps or distance to save.'
+    : '';
   const walking = activityType === 'walk' || activityType === 'ganga';
   const timeCounts = activityType !== 'ganga' && (durationVal ?? 0) >= STREAK_WORKOUT_MINUTES;
   const stepsCount = walking && (stepsVal ?? 0) >= STREAK_STEP_GOAL;
@@ -153,9 +161,8 @@ export default function LogWorkoutScreen() {
   }
 
   async function handleSave() {
-    if (!profile?.id || !activityType || saveInFlight.current) return;
+    if (!profile?.id || !activityType || missing || saveInFlight.current) return;
 
-    const distanceVal = parseWorkoutNumber(distance);
     const caloriesVal = parseWorkoutNumber(calories, true);
 
     if (durationVal !== null && (isNaN(durationVal) || durationVal <= 0)) {
@@ -234,6 +241,7 @@ export default function LogWorkoutScreen() {
         firstName
       ).catch(() => {});
       void refreshProfile();
+      void refreshStreak().catch(() => {}); // The receipt shows the day count once the database confirms it.
       setStreakReceipt(!isToday || streakSecured ? '' : qualifies
         ? 'This workout meets today’s streak goal.'
         : 'Today’s streak goal is still open.');
@@ -546,13 +554,15 @@ export default function LogWorkoutScreen() {
 
         </ScrollView>)}
         <View style={s.footer}>
+          {/* Above an open keyboard this line would cover the field being filled in. */}
+          {!!missing && !keyboardOpen && <Text style={s.destinationNote} accessibilityLiveRegion="polite">{missing}</Text>}
           <TouchableOpacity
-            style={[s.saveBigBtn, (saving || !activityType) && { opacity: 0.5 }]}
+            style={[s.saveBigBtn, (saving || !!missing) && { opacity: 0.5 }]}
             onPress={handleSave}
-            disabled={saving || !activityType}
+            disabled={saving || !!missing}
             activeOpacity={0.85}
             accessibilityRole="button"
-            accessibilityState={{ disabled: saving || !activityType, busy: saving }}
+            accessibilityState={{ disabled: saving || !!missing, busy: saving }}
           >
             {saving
               ? <ActivityIndicator color={C.onPrimary} accessibilityLabel="Saving workout" />
@@ -569,12 +579,20 @@ export default function LogWorkoutScreen() {
               <Text style={s.successIconText}>✓</Text>
             </View>
             <Text style={s.successTitle} accessibilityRole="header">{isEditMode ? 'Workout updated' : 'Workout saved'}</Text>
+            {!isEditMode && (
+              <Text style={s.successPoints}>
+                +{formatPts(calculatePoints({ steps: stepsVal, distance_km: distanceVal, duration_minutes: durationVal }))} to your total
+              </Text>
+            )}
+            {isToday && streakSecured && !!streak?.current_streak && (
+              <Text style={s.successStreak} accessibilityLiveRegion="polite">🔥 {streak.current_streak}-day streak</Text>
+            )}
             {!!streakReceipt && <Text style={s.successSub}>{streakReceipt}</Text>}
             {!!successMessage && <Text style={s.successSub} accessibilityLiveRegion="polite">{successMessage}</Text>}
             {!!cooperativeGoal && !!selectedChallengeId && (
               <TouchableOpacity
                 style={s.saveBigBtn}
-                onPress={() => navigation.popTo('ChallengeDetail', { challengeId: selectedChallengeId })}
+                onPress={() => navigation.popTo('ChallengeDetail', { challengeId: selectedChallengeId, challengeName })}
                 accessibilityRole="button"
               >
                 <Text style={s.saveBigBtnText}>View team progress</Text>
@@ -591,7 +609,7 @@ export default function LogWorkoutScreen() {
 }
 
 const s = StyleSheet.create({
-  detailsToggle: { minHeight: 44, justifyContent: 'center', paddingVertical: 8, marginTop: 8 },
+  detailsToggle: { minHeight: 48, justifyContent: 'center', paddingVertical: 8, marginTop: 8 },
   detailsToggleText: { color: C.primary, fontFamily: F.bold, fontSize: 14 },
   container: { flex: 1, backgroundColor: C.bg },
   form: { flex: 1 },
@@ -605,7 +623,7 @@ const s = StyleSheet.create({
     borderBottomColor: C.border,
   },
   cancelText: { color: C.muted, fontSize: 15, fontWeight: '600', fontFamily: F.medium },
-  headerAction: { minHeight: 44, justifyContent: 'center' },
+  headerAction: { minHeight: 48, justifyContent: 'center' },
   title: { flex: 1, fontSize: 20, fontFamily: F.disp, color: C.text },
   destination: { borderLeftWidth: 3, borderLeftColor: C.primary, paddingLeft: 12, gap: 4 },
   destinationTitle: { color: C.text, fontFamily: F.bold, fontSize: 16 },
@@ -637,7 +655,7 @@ const s = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 13,
     paddingVertical: 9,
-    minHeight: 44,
+    minHeight: 48,
   },
   activityBtnActive: {
     borderColor: C.primary + '50',
@@ -705,7 +723,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     maxWidth: 200,
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
   },
   challengeChipActive: {
@@ -766,7 +784,7 @@ const s = StyleSheet.create({
   timerUseBtnText: { color: '#000', fontWeight: '800', fontFamily: F.disp, fontSize: 14 },
   timerResetText: { color: C.muted, fontSize: 13, fontWeight: '600', fontFamily: F.medium },
 
-  footer: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border, paddingHorizontal: 20, paddingVertical: 10 },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border, paddingHorizontal: 20, paddingVertical: 10, gap: 8 },
   saveBigBtn: {
     backgroundColor: C.primary,
     borderRadius: 14,
@@ -778,7 +796,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   saveBigBtnText: { color: C.onPrimary, fontSize: 16, fontFamily: F.disp, textAlign: 'center' },
-  doneLink: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
+  doneLink: { minHeight: 48, justifyContent: 'center', alignItems: 'center' },
 
   successOverlay: {
     ...StyleSheet.absoluteFillObject,
@@ -811,5 +829,7 @@ const s = StyleSheet.create({
   },
   successIconText: { fontSize: 36, color: C.success, fontWeight: '900', fontFamily: F.disp, lineHeight: 40 },
   successTitle: { fontSize: 20, fontWeight: '900', fontFamily: F.disp, color: C.text },
+  successPoints: { fontSize: 18, fontFamily: F.disp, color: C.celebration, textAlign: 'center' },
+  successStreak: { fontSize: 16, fontFamily: F.bold, color: C.text, textAlign: 'center' },
   successSub: { fontSize: 14, lineHeight: 20, color: C.text2, textAlign: 'center', marginBottom: 6 },
 });

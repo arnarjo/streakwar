@@ -293,7 +293,7 @@ export default function SignupScreen({ navigation }: Props) {
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
   scroll: { flexGrow: 1, paddingHorizontal: 24, paddingBottom: 48 },
-  backBtn: { paddingTop: 8, paddingBottom: 12, alignSelf: 'flex-start' },
+  backBtn: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' },
   backText: { color: C.muted, fontSize: 14, fontWeight: '600', fontFamily: F.medium },
   progressBar: { height: 3, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 2, marginBottom: 6, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: C.primary, borderRadius: 2 },
@@ -323,7 +323,7 @@ const s = StyleSheet.create({
   primaryBtn: { backgroundColor: C.primary, borderRadius: 14, paddingVertical: 16, alignItems: 'center', marginTop: 4 },
   btnDisabled: { opacity: 0.6 },
   primaryBtnText: { color: '#000', fontSize: 16, fontWeight: '800', fontFamily: F.disp, letterSpacing: 0.2 },
-  loginLink: { alignItems: 'center', marginTop: 24 },
+  loginLink: { minHeight: 48, justifyContent: 'center', alignItems: 'center', marginTop: 10 },
   loginLinkText: { color: C.muted, fontSize: 14 },
   legalText: { color: C.muted, fontSize: 11, textAlign: 'center', marginTop: 16, lineHeight: 17, paddingHorizontal: 16 },
   legalLink: { color: C.primary, fontWeight: '600', fontFamily: F.medium },

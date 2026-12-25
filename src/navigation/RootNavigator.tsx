@@ -13,7 +13,7 @@ import type { WorkoutPost } from '../types/database';
 
 export type RootStackParamList = {
   Main:            undefined;
-  ChallengeDetail: { challengeId: string };
+  ChallengeDetail: { challengeId: string; challengeName?: string; justJoined?: boolean };
   CreateChallenge: undefined;
   LogWorkout:      {
     challengeId?: string;
@@ -110,7 +110,7 @@ function MainTabs() {
           borderTopColor: C.border,
           borderTopWidth: 1,
           height: 60 + Math.max(bottom, 7),
-          paddingTop: 5,
+          paddingTop: 9,
           paddingBottom: Math.max(bottom, 7),
         },
         // Capped scaling keeps all four labels the same size; shrinking only covers very narrow phones.
@@ -119,7 +119,6 @@ function MainTabs() {
             {children}
           </Text>
         ),
-        tabBarItemStyle:   { paddingVertical: 4 },
         tabBarActiveTintColor:   C.primary,
         tabBarInactiveTintColor: C.muted,
       })}

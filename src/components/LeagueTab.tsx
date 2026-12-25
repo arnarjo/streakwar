@@ -69,8 +69,8 @@ export function LeagueTab({ leagueMembers, myTier, loading, onRefresh, userId, n
             rank === 3 && s.rowBronze,
           ]}>
             <Text style={[s.rankText, { color: rankColor(rank) }]} numberOfLines={1}>{medalOrRank(rank)}</Text>
-            <View style={s.avatar}>
-              <Text style={s.avatarText} maxFontSizeMultiplier={1.3}>{avatarInitials}</Text>
+            <View style={[s.avatar, isMe && s.avatarMe]}>
+              <Text style={[s.avatarText, isMe && { color: C.primary }]} maxFontSizeMultiplier={1.3}>{avatarInitials}</Text>
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.memberName} numberOfLines={2}>{name}{isMe ? ' (you)' : ''}</Text>
@@ -114,16 +114,17 @@ const s = StyleSheet.create({
   rowSilver:      { borderLeftWidth: 3, borderLeftColor: C.silver },
   rowBronze:      { borderLeftWidth: 3, borderLeftColor: C.bronze },
   rankText:       { fontSize: 14, fontWeight: '800', fontFamily: F.disp, minWidth: 32, textAlign: 'center' },
-  avatar:         { width: 36, height: 36, borderRadius: 18, backgroundColor: C.primary + '20', alignItems: 'center', justifyContent: 'center' },
-  avatarText:     { fontSize: 13, fontWeight: '800', fontFamily: F.disp, color: C.primary },
+  avatar:         { width: 36, height: 36, borderRadius: 18, backgroundColor: C.surface, alignItems: 'center', justifyContent: 'center' },
+  avatarMe:       { backgroundColor: C.primary + '20' },
+  avatarText:     { fontSize: 13, fontWeight: '800', fontFamily: F.disp, color: C.muted },
   memberName:     { fontSize: 14, fontWeight: '700', fontFamily: F.bold, color: C.text },
   promotionLabel: { fontSize: 11, color: C.success, fontWeight: '700', fontFamily: F.bold, marginTop: 2 },
   relegationLabel:{ fontSize: 11, color: C.error, fontWeight: '700', fontFamily: F.bold, marginTop: 2 },
   actions:        { flexDirection: 'row', alignItems: 'center', gap: 10 },
   actionsStacked: { width: '100%', justifyContent: 'flex-end' },
-  pts:            { fontSize: 15, fontWeight: '900', fontFamily: F.disp, color: C.primary },
+  pts:            { fontSize: 15, fontWeight: '900', fontFamily: F.disp, color: C.text },
   ptsZero:        { color: C.muted },
-  nudgeBtn:       { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.primary + '60', alignItems: 'center', justifyContent: 'center' },
-  nudgeBtnDone:   { backgroundColor: C.primary + '20', borderColor: C.primary },
+  nudgeBtn:       { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: C.muted, alignItems: 'center', justifyContent: 'center' },
+  nudgeBtnDone:   { backgroundColor: C.surface },
   nudgeBtnText:   { fontSize: 14, lineHeight: 16 },
 });
