@@ -100,6 +100,8 @@ it('keeps personal workouts in the Home feed after a user joins a challenge', as
   const { result } = renderHook(() => useWorkoutFeed('user-1', { live: false }));
   await act(async () => { await result.current.fetchFeed(); });
   expect(or).toHaveBeenCalledWith('user_id.eq.user-1,challenge_id.in.(challenge-1)');
+  // A workout that counts in two challenges appears once.
+  expect(workoutPosts.is).toHaveBeenCalledWith('parent_workout_id', null);
   expect(workoutPosts.eq).toHaveBeenCalledWith('source', 'manual');
 });
 
@@ -173,7 +175,7 @@ it('uses the photo MIME type and saves a private reference only after upload suc
   from.mockReturnValue({ insert });
   const { result } = renderHook(() => useWorkoutFeed('user-1', { live: false }));
 
-  await expect(result.current.logWorkout(workout)).resolves.toEqual({ error: null });
+  await expect(result.current.logWorkout(workout)).resolves.toMatchObject({ error: null });
   expect(upload).toHaveBeenCalledWith(
     expect.stringMatching(/^user-1\/[0-9a-f-]{36}\.png$/),
     expect.any(ArrayBuffer),
@@ -206,11 +208,12 @@ it.each([true, false])('resolves an interrupted save once, with one upload (firs
   fromStorage.mockReturnValue({ upload });
   const { result } = renderHook(() => useWorkoutFeed('user-1', { live: false }));
   expect((await result.current.logWorkout(workout)).unconfirmed).toBe(true);
-  await expect(result.current.logWorkout(workout)).resolves.toEqual({ error: null });
+  await expect(result.current.logWorkout(workout)).resolves.toMatchObject({ error: null });
   expect(query.eq).toHaveBeenCalledWith('id', insert.mock.calls[0][0].id);
+  expect(rows).toContain(insert.mock.calls[0][0].id);
   expect(rows.size).toBe(1);
   expect(upload).toHaveBeenCalledTimes(1);
-  await expect(result.current.logWorkout(workout)).resolves.toEqual({ error: null });
+  await expect(result.current.logWorkout(workout)).resolves.toMatchObject({ error: null });
   expect(rows.size).toBe(2);
 });
 
@@ -259,7 +262,7 @@ it('uploads a cooperative photo as private binary data and saves a storage refer
   from.mockReturnValue({ insert });
   const { result } = renderHook(() => useWorkoutFeed('user-1', { live: false }));
 
-  await expect(result.current.logWorkout({ ...workout, cooperative: true })).resolves.toEqual({ error: null });
+  await expect(result.current.logWorkout({ ...workout, cooperative: true })).resolves.toMatchObject({ error: null });
   expect(fromStorage).toHaveBeenCalledWith('friend-challenge-media');
   expect(upload).toHaveBeenCalledWith(
     expect.stringMatching(/^challenge-1\/user-1\/[0-9a-f-]{36}\.png$/),

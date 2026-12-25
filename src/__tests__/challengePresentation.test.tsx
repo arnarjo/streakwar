@@ -19,7 +19,7 @@ const mockCompetitive = {
   challenge_participants: [{ count: 3 }], max_participants: 20, invite_code: 'RACE42',
 };
 const mockDetail = jest.fn();
-const mockUpdate = jest.fn();
+const mockCount = jest.fn();
 let mockJustJoined = false;
 let mockWorkouts: object[] = [];
 let mockUserId = 'Alex';
@@ -60,7 +60,6 @@ jest.mock('../lib/supabase', () => ({
         eq: (field: string, value: unknown) => { mockFilters(field, value); return query; },
         in: () => query,
         is: (field: string, value: unknown) => { mockFilters(field, value); return query; },
-        update: (values: object) => ({ in: (_: string, ids: string[]) => ({ is: () => ({ select: () => mockUpdate(values, ids) }) }) }),
         order: () => query,
         range: () => query,
         maybeSingle: async () => ({ data: mockMine }),
@@ -76,6 +75,7 @@ jest.mock('../lib/supabase', () => ({
       };
       return query;
     },
+    rpc: (name: string, args: object) => mockCount(name, args),
     channel: () => ({ on: () => ({ subscribe: () => ({}) }) }),
     removeChannel: () => mockRefresh(),
   },
@@ -115,33 +115,55 @@ it('recovers from a rejected detail read without making the user leave the chall
   expect(await screen.findByRole('header', { name: 'Weekend Movers' })).toBeTruthy();
 });
 
-it('counts today’s personal workouts in a new challenge only after a yes, and offers a retry', async () => {
+it('counts today’s workouts in a new challenge only after a yes, also those in another challenge, and offers a retry', async () => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   try {
-    mockWorkouts = [{ id: 'w1', activity_type: 'walk' }, { id: 'w2', activity_type: 'run' }];
+    // Personal, in a friend challenge, and one that already counts here through its copy.
+    mockWorkouts = [
+      { id: 'w1', activity_type: 'walk', challenge_id: null, parent_workout_id: null },
+      { id: 'w2', activity_type: 'run', challenge_id: 'friends', parent_workout_id: null },
+      { id: 'w3', activity_type: 'swim', challenge_id: 'friends', parent_workout_id: null },
+      { id: 'copy', activity_type: 'swim', challenge_id: 'race', parent_workout_id: 'w3' },
+    ];
     const opened = renderScreen(<ChallengeDetailScreen />);
     await act(async () => {});
     expect(alert).not.toHaveBeenCalled();
     opened.unmount();
 
     mockJustJoined = true;
-    mockUpdate.mockResolvedValueOnce({ data: [], error: null }).mockResolvedValue({ data: [{ id: 'w1' }, { id: 'w2' }], error: null });
+    mockCount.mockResolvedValueOnce({ data: 1, error: null }).mockResolvedValue({ data: 2, error: null });
     renderScreen(<ChallengeDetailScreen />);
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     expect(alert.mock.calls[0][0]).toBe('Count today’s 2 workouts?');
     expect(alert.mock.calls[0][1]).toMatch(/Walk, Run\. .*“Weekend Movers”, everyone in the challenge can see them/);
-    for (const filter of [['user_id', 'Alex'], ['source', 'manual'], ['challenge_id', null], ['media_url', null], ['parent_workout_id', null]]) {
+    for (const filter of [['user_id', 'Alex'], ['source', 'manual']]) {
       expect(mockFilters).toHaveBeenCalledWith(...filter);
     }
-    expect(alert.mock.calls[0][2]?.map(action => action.text)).toEqual(['Keep personal', 'Count them']);
-    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(alert.mock.calls[0][2]?.map(action => action.text)).toEqual(['Not now', 'Count them']);
+    expect(mockCount).not.toHaveBeenCalled();
 
-    // An update that row-level security filtered to nothing is a failure, not a success.
+    // Counting only some of them is a failure, not a success.
     await act(async () => { await alert.mock.calls[0][2]?.[1].onPress?.(); });
     expect(alert.mock.calls[1][0]).toBe('Could not count today’s activity');
     await act(async () => { await alert.mock.calls[1][2]?.[1].onPress?.(); });
-    expect(mockUpdate.mock.calls).toEqual([[{ challenge_id: 'race' }, ['w1', 'w2']], [{ challenge_id: 'race' }, ['w1', 'w2']]]);
+    const call = ['count_workouts_in_challenge', { p_workout_ids: ['w1', 'w2'], p_challenge_id: 'race' }];
+    expect(mockCount.mock.calls).toEqual([call, call]);
     expect(alert).toHaveBeenCalledTimes(2);
+  } finally { alert.mockRestore(); }
+}, 20000);
+
+it('does not ask again about a workout that already counts here', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    mockJustJoined = true;
+    mockWorkouts = [
+      { id: 'w1', activity_type: 'walk', challenge_id: 'race', parent_workout_id: null },
+      { id: 'w2', activity_type: 'run', challenge_id: 'friends', parent_workout_id: null },
+      { id: 'copy', activity_type: 'run', challenge_id: 'race', parent_workout_id: 'w2' },
+    ];
+    renderScreen(<ChallengeDetailScreen />);
+    await act(async () => {});
+    expect(alert).not.toHaveBeenCalled();
   } finally { alert.mockRestore(); }
 }, 20000);
 

@@ -11,23 +11,22 @@ export function workoutPostQuery() {
   `);
 }
 
-// Workouts that can still be counted in a challenge: logged by hand, in no challenge yet, and without a photo.
-// Photos stay personal because they live in a bucket that team members cannot open.
-export async function fetchUncountedWorkouts(userId: string, date: string) {
-  const { data, error } = await supabase.from('workout_posts').select('id, activity_type')
+// Workouts logged by hand that day that do not count in this challenge yet, whether personal or in another challenge.
+export async function fetchUncountedWorkouts(userId: string, date: string, challengeId: string) {
+  const { data, error } = await supabase.from('workout_posts').select('id, activity_type, challenge_id, parent_workout_id')
     .eq('user_id', userId).eq('workout_date', date).eq('source', 'manual')
-    .is('challenge_id', null).is('media_url', null).is('parent_workout_id', null)
     .order('posted_at', { ascending: true });
   if (error) throw error;
-  return (data ?? []) as Pick<WorkoutPost, 'id' | 'activity_type'>[];
+  const posts = (data ?? []) as Pick<WorkoutPost, 'id' | 'activity_type' | 'challenge_id' | 'parent_workout_id'>[];
+  const counted = new Set(posts.filter(post => post.challenge_id === challengeId).map(post => post.parent_workout_id ?? post.id));
+  return posts.filter(post => !post.parent_workout_id && !counted.has(post.id));
 }
 
 export async function countWorkoutsInChallenge(ids: string[], challengeId: string) {
-  const { data, error } = await supabase.from('workout_posts').update({ challenge_id: challengeId })
-    .in('id', ids).is('challenge_id', null).select('id');
+  // The database copies a workout that is already in another challenge, without its note or photo. Safe to repeat.
+  const { data, error } = await supabase.rpc('count_workouts_in_challenge', { p_workout_ids: ids, p_challenge_id: challengeId });
   if (error) throw error;
-  // Row-level security can filter an update to nothing without reporting an error.
-  if (!data?.length) throw new Error('No workout was updated');
+  if (data !== ids.length) throw new Error('Not every workout was counted');
 }
 
 // Keep each PostgREST URL bounded even for an unusually large synced day.

@@ -21,6 +21,7 @@ import { useStreaks } from '../hooks/useStreaks';
 import { useKeyboardInset } from '../hooks/useKeyboardInset';
 import { format, parseISO } from 'date-fns';
 import { C, F, a } from '../theme';
+import { countWorkoutsInChallenge } from '../lib/workoutFeed';
 import { cooperativeCheckInMessage, countCooperativeWorkouts, fetchCooperativeProgress } from '../lib/cooperativeChallenge';
 import { STREAK_STEP_GOAL, STREAK_WORKOUT_MINUTES } from '../lib/dailyStreak';
 import { toLocalDate } from '../lib/dateUtils';
@@ -57,9 +58,10 @@ export default function LogWorkoutScreen() {
   const [calories, setCalories] = useState(editWorkout?.calories != null ? String(editWorkout.calories) : '');
   const [steps, setSteps] = useState(editWorkout?.steps != null ? String(editWorkout.steps) : '');
   const [caption, setCaption] = useState(editWorkout?.caption ?? '');
-  const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(
-    editWorkout?.challenge_id ?? preselectedChallengeId ?? null
-  );
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => {
+    const first = editWorkout?.challenge_id ?? preselectedChallengeId;
+    return first ? [first] : [];
+  });
   const [workoutDate, setWorkoutDate] = useState(
     editWorkout?.workout_date ? parseISO(editWorkout.workout_date) : new Date()
   );
@@ -105,12 +107,16 @@ export default function LogWorkoutScreen() {
   const timerDisplay = `${String(Math.floor(timerSeconds / 60)).padStart(2, '0')}:${String(timerSeconds % 60).padStart(2, '0')}`;
 
   const activeChallenges = myChallenges.filter(c => c.status === 'active' || c.id === preselectedChallengeId);
+  // The workout itself, with its note and photo, goes to one challenge. The team challenge comes first: it has the receipt.
+  const selectedChallengeId = selectedIds.find(id => myChallenges.some(c => c.id === id && c.cooperative_goal_days)) ?? selectedIds[0] ?? null;
   const selectedChallenge = myChallenges.find(c => c.id === selectedChallengeId);
+  const otherChallenges = myChallenges.filter(c => c.id !== selectedChallengeId && selectedIds.includes(c.id));
   const originalChallengeSelected = !!selectedChallengeId && selectedChallengeId === preselectedChallengeId;
   const cooperativeGoal = selectedChallenge?.cooperative_goal_days ??
     (originalChallengeSelected ? route.params?.cooperativeGoal : undefined);
   const challengeName = selectedChallenge?.name ??
     (originalChallengeSelected ? route.params?.challengeName : undefined);
+  const destinationName = challengeName ?? (cooperativeGoal ? 'Together' : 'Selected challenge');
   const challengeDates = selectedChallenge
     ? { start: selectedChallenge.start_date, end: selectedChallenge.end_date }
     : originalChallengeSelected ? route.params?.challengeDates : undefined;
@@ -160,6 +166,17 @@ export default function LogWorkoutScreen() {
     }
   }
 
+  // The workout is already saved here, so a failure offers a retry instead of failing the save.
+  async function countInOtherChallenges(id: string): Promise<void> {
+    const results = await Promise.allSettled(otherChallenges.map(c => countWorkoutsInChallenge([id], c.id)));
+    const failed = otherChallenges.filter((_, i) => results[i].status === 'rejected').map(c => c.name);
+    if (!failed.length) return;
+    Alert.alert('Workout saved, but not counted everywhere', `It does not count in ${failed.join(', ')} yet.`, [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Try again', onPress: () => countInOtherChallenges(id) },
+    ]);
+  }
+
   async function handleSave() {
     if (!profile?.id || !activityType || missing || saveInFlight.current) return;
 
@@ -182,9 +199,11 @@ export default function LogWorkoutScreen() {
       return;
     }
 
-    if (cooperativeGoal && challengeDates &&
-      (workoutDateStr < challengeDates.start || workoutDateStr > challengeDates.end)) {
-      Alert.alert('Workout date is outside the challenge', 'Choose a date during this challenge.');
+    const dateRanges = otherChallenges.map(c => ({ start: c.start_date, end: c.end_date }));
+    if (cooperativeGoal && challengeDates) dateRanges.push(challengeDates);
+    if (dateRanges.some(range => workoutDateStr < range.start || workoutDateStr > range.end)) {
+      Alert.alert('Workout date is outside the challenge', otherChallenges.length
+        ? 'Choose a date during every challenge you selected.' : 'Choose a date during this challenge.');
       return;
     }
 
@@ -221,6 +240,7 @@ export default function LogWorkoutScreen() {
         error = result.error;
         unconfirmed = !!result.unconfirmed;
         setAwaitingConfirmation(unconfirmed);
+        if (result.id) await countInOtherChallenges(result.id);
       }
     } catch {
       error = 'Could not save your workout. Check your connection and try again.';
@@ -299,10 +319,12 @@ export default function LogWorkoutScreen() {
           {!!selectedChallengeId && (
             <View style={s.destination}>
               <Text style={s.destinationTitle}>
-                {challengeName ?? (cooperativeGoal ? 'Together' : 'Selected challenge')}
+                {[destinationName, ...otherChallenges.map(c => c.name)].join(' + ')}
               </Text>
               <Text style={s.destinationNote}>
-                {cooperativeGoal
+                {otherChallenges.length
+                  ? `${[selectedChallenge, ...otherChallenges].some(c => c?.is_public) ? 'Visible in a public challenge. ' : ''}Counts in each one. A note or photo is shared only in ${destinationName}.`
+                  : cooperativeGoal
                   ? 'Shared with this challenge. Each date counts once.'
                   : selectedChallenge?.is_public ? 'This workout is visible in a public challenge.' : 'This workout is shared with the challenge.'}
               </Text>
@@ -361,18 +383,18 @@ export default function LogWorkoutScreen() {
           {/* Challenge selector */}
           {!isEditMode && (activeChallenges.length > 0 || !!selectedChallengeId) && (
             <>
-              <Text style={s.sectionLabel}>WHERE TO LOG</Text>
+              <Text style={s.sectionLabel}>{activeChallenges.length > 1 ? 'WHERE TO LOG (ONE OR MORE)' : 'WHERE TO LOG'}</Text>
               <View style={s.challengeList}>
                 {!!selectedChallengeId && !selectedChallenge && (
                   <View style={[s.challengeChip, s.challengeChipActive]}>
                     <Text style={[s.challengeChipText, { color: C.primary }]}>
-                      {challengeName ?? (cooperativeGoal ? 'Together' : 'Selected challenge')}
+                      {destinationName}
                     </Text>
                   </View>
                 )}
                 <TouchableOpacity
                   style={[s.challengeChip, !selectedChallengeId && s.challengeChipActive]}
-                  onPress={() => setSelectedChallengeId(null)}
+                  onPress={() => setSelectedIds([])}
                   accessibilityRole="button"
                   accessibilityState={{ selected: !selectedChallengeId }}
                 >
@@ -381,13 +403,13 @@ export default function LogWorkoutScreen() {
                 {activeChallenges.map(c => (
                   <TouchableOpacity
                     key={c.id}
-                    style={[s.challengeChip, selectedChallengeId === c.id && s.challengeChipActive]}
-                    onPress={() => setSelectedChallengeId(c.id)}
+                    style={[s.challengeChip, selectedIds.includes(c.id) && s.challengeChipActive]}
+                    onPress={() => setSelectedIds(ids => ids.includes(c.id) ? ids.filter(id => id !== c.id) : [...ids, c.id])}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: selectedChallengeId === c.id }}
+                    accessibilityState={{ selected: selectedIds.includes(c.id) }}
                   >
                     <Text
-                      style={[s.challengeChipText, selectedChallengeId === c.id && { color: C.primary }]}
+                      style={[s.challengeChipText, selectedIds.includes(c.id) && { color: C.primary }]}
                       numberOfLines={1}
                     >
                       {c.name}

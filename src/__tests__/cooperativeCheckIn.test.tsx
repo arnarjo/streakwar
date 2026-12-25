@@ -18,6 +18,7 @@ const mockRefreshProfile = jest.fn();
 let mockDayCount = 1;
 let mockStreak: { current_streak: number; last_active_date: string } | null = null;
 const mockRefreshStreak = jest.fn();
+const mockCount = jest.fn();
 let mockChallenges: FitnessChallenge[] = [];
 
 jest.mock('@react-navigation/native', () => ({
@@ -51,7 +52,7 @@ jest.mock('../lib/supabase', () => {
   return {
     supabase: {
       from: () => query,
-      rpc: async () => ({ data: [{ user_id: 'user-1', name: 'Jordan', active_days: 2 }], error: null }),
+      rpc: async (name: string, args: object) => name === 'count_workouts_in_challenge' ? mockCount(args) : ({ data: [{ user_id: 'user-1', name: 'Jordan', active_days: 2 }], error: null }),
     },
   };
 });
@@ -253,6 +254,71 @@ it('lets people keep a workout personal even if they are in an active team chall
   expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ challenge_id: null }));
   expect(mockLogWorkout.mock.calls[0][0].cooperative).toBeUndefined();
   expect(screen.queryByText('View team progress')).toBeNull();
+});
+
+describe('when several challenges are chosen', () => {
+  const today = toLocalDate(new Date());
+  const active = { status: 'active', start_date: today, end_date: today };
+  const save = () => {
+    fireEvent.press(screen.getByText('Walk'));
+    fireEvent.changeText(screen.getByLabelText('Duration in minutes'), '30');
+    fireEvent.press(screen.getByText('Save workout'));
+  };
+  beforeEach(() => {
+    mockParams = {};
+    mockChallenges = [
+      { ...active, id: 'public-1', name: 'Workout Day', is_public: true },
+      { ...active, id: 'friend-1', name: 'Morning Movers', cooperative_goal_days: 3 },
+      { ...active, id: 'other-1', name: 'Not chosen' },
+    ] as FitnessChallenge[];
+    mockLogWorkout.mockResolvedValue({ error: null, id: 'post-1' });
+  });
+
+  it('saves the workout once and counts it in the others, with a retry for the ones that failed', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      mockCount.mockResolvedValueOnce({ data: null, error: { message: 'Offline' } }).mockResolvedValue({ data: 1, error: null });
+      renderLogWorkout();
+      fireEvent.press(screen.getByRole('button', { name: 'Workout Day' }));
+      fireEvent.press(screen.getByRole('button', { name: 'Morning Movers' }));
+      expect(screen.getByText('Morning Movers + Workout Day')).toBeTruthy();
+      expect(screen.getByText('Visible in a public challenge. Counts in each one. A note or photo is shared only in Morning Movers.')).toBeTruthy();
+      save();
+      expect(await screen.findByText('Workout saved')).toBeTruthy();
+      expect(mockLogWorkout).toHaveBeenCalledTimes(1);
+      expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ challenge_id: 'friend-1', cooperative: true }));
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(alert.mock.calls[0][1]).toBe('It does not count in Workout Day yet.');
+      await act(async () => { await alert.mock.calls[0][2]?.[1].onPress?.(); });
+      const args = { p_workout_ids: ['post-1'], p_challenge_id: 'public-1' };
+      expect(mockCount.mock.calls).toEqual([[args], [args]]);
+      expect(alert).toHaveBeenCalledTimes(1);
+    } finally { alert.mockRestore(); }
+  });
+
+  it('drops a challenge that is pressed again', async () => {
+    renderLogWorkout();
+    fireEvent.press(screen.getByRole('button', { name: 'Morning Movers' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Workout Day' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Morning Movers' }));
+    save();
+    await screen.findByText('Workout saved');
+    expect(mockLogWorkout).toHaveBeenCalledWith(expect.objectContaining({ challenge_id: 'public-1' }));
+    expect(mockCount).not.toHaveBeenCalled();
+  });
+
+  it('does not save a workout dated outside one of them', () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      mockChallenges[0] = { ...mockChallenges[0], start_date: '2020-01-01', end_date: '2020-01-02' };
+      renderLogWorkout();
+      fireEvent.press(screen.getByRole('button', { name: 'Morning Movers' }));
+      fireEvent.press(screen.getByRole('button', { name: 'Workout Day' }));
+      save();
+      expect(alert).toHaveBeenCalledWith('Workout date is outside the challenge', 'Choose a date during every challenge you selected.');
+      expect(mockLogWorkout).not.toHaveBeenCalled();
+    } finally { alert.mockRestore(); }
+  });
 });
 
 it('shows both friends and celebrates only when both have reached their goal', () => {

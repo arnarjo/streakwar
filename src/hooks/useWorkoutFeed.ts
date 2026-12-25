@@ -80,6 +80,8 @@ export function useWorkoutFeed(userId: string, { challengeId, live = true, synce
           if (request !== latestRequest.current) return;
           const challengeIds = (participations ?? []).map((p: { challenge_id: string }) => p.challenge_id);
           joinedChallenges.current = new Set(challengeIds);
+          // Home shows a workout once, however many challenges it counts in.
+          query = query.is('parent_workout_id', null);
           query = challengeIds.length > 0
             ? query.or(`user_id.eq.${userId},challenge_id.in.(${challengeIds.join(',')})`)
             : query.eq('user_id', userId);
@@ -265,7 +267,7 @@ export function useWorkoutFeed(userId: string, { challengeId, live = true, synce
     source: WorkoutSource;
     imageUri?: string;
     cooperative?: boolean;
-  }): Promise<{ error: string | null; unconfirmed?: boolean }> {
+  }): Promise<{ error: string | null; unconfirmed?: boolean; id?: string }> {
     if (pendingWorkout.current?.user_id === userId) {
       const pending = pendingWorkout.current;
       try {
@@ -274,7 +276,7 @@ export function useWorkoutFeed(userId: string, { challengeId, live = true, synce
         if (error) return unconfirmedSave;
         if (data) {
           pendingWorkout.current = null;
-          return { error: null };
+          return { error: null, id: pending.id };
         }
       } catch {
         return unconfirmedSave;
@@ -341,7 +343,7 @@ export function useWorkoutFeed(userId: string, { challengeId, live = true, synce
       return pendingWorkout.current === row ? unconfirmedSave : { error: 'Could not log workout' };
     }
     pendingWorkout.current = null;
-    return { error: null };
+    return { error: null, id: row.id };
   }
 
   async function updateWorkout(postId: string, params: {

@@ -83,10 +83,12 @@ export default function WorkoutPostCard({ post, compact, currentUserId, onReact,
       return;
     }
     Alert.alert('Workout', undefined, [
-      ...(onEdit ? [{ text: 'Edit', onPress: () => onEdit(post) }] : []),
+      // A copy follows its original, so only the original can be edited.
+      ...(onEdit && !post.parent_workout_id ? [{ text: 'Edit', onPress: () => onEdit(post) }] : []),
       {
         text: 'Delete', style: 'destructive', onPress: () =>
-          Alert.alert('Delete workout', 'This cannot be undone.', [
+          Alert.alert('Delete workout', post.parent_workout_id
+            ? 'It stops counting in this challenge. Your original workout stays.' : 'This cannot be undone.', [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Delete', style: 'destructive', onPress: async () => {
               try {
