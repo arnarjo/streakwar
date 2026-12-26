@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, AppState, Image, ImageBackground, Platform, StyleSheet, TextInput } from 'react-native';
+import { Alert, AppState, Image, ImageBackground, Platform, Share, StyleSheet, TextInput } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import HomeScreen from '../screens/HomeScreen';
@@ -33,6 +33,7 @@ let mockBillingAvailable = true;
 const mockConfirmFreeze = jest.fn();
 const mockPurchase = jest.fn();
 const mockRestore = jest.fn();
+const mockCreateTeam = jest.fn();
 
 jest.mock('../../assets/home-in-progress.jpg', () => 101);
 jest.mock('../../assets/home-complete.jpg', () => 102);
@@ -58,7 +59,7 @@ jest.mock('../hooks/useWorkoutFeed', () => ({
   },
 }));
 jest.mock('../hooks/useFitnessChallenges', () => ({
-  useFitnessChallenges: () => ({ myChallenges: mockChallenges, refresh: mockRefresh }),
+  useFitnessChallenges: () => ({ myChallenges: mockChallenges, refresh: mockRefresh, createCooperativeChallenge: mockCreateTeam }),
 }));
 jest.mock('../hooks/useCooperativeProgress', () => ({
   useCooperativeProgress: () => ({
@@ -73,7 +74,7 @@ jest.mock('../hooks/useStreaks', () => ({
 jest.mock('../hooks/usePremium', () => ({
   usePremium: () => ({ isPro: mockIsPro, isAlphaPro: mockIsPro && !mockBillingAvailable,
     billingAvailable: mockBillingAvailable, offering: { monthly: null, yearly: null },
-    purchase: mockPurchase, restore: mockRestore }),
+    purchase: mockPurchase, restore: mockRestore, FREE_MAX_CHALLENGES: 2 }),
 }));
 jest.mock('../hooks/useDailyStreakProgress', () => ({
   useDailyStreakProgress: () => ({
@@ -378,6 +379,104 @@ it('opens the right Together workout from Home and prioritizes progress after a 
   expect(homePhoto()).toBe(require('../../assets/home-in-progress.jpg'));
   fireEvent.press(screen.getByRole('button', { name: 'See team progress' }));
   expect(mockNavigate).toHaveBeenLastCalledWith('ChallengeDetail', { challengeId: 'team', challengeName: 'Morning Movers' });
+});
+
+describe('after a Together week ends', () => {
+  const day = (offset: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return toLocalDate(date);
+  };
+  const week = (id: string, end: number, extra: Partial<FitnessChallenge> = {}) => ({
+    id, name: id, cooperative_goal_days: 3, status: end < 0 ? 'completed' : 'active', participant_count: 2,
+    created_by: 'runner', start_date: day(end - 6), end_date: day(end), invite_code: 'OLDCODEOLDCO', ...extra,
+  } as FitnessChallenge);
+  const restart = () => screen.queryByRole('button', { name: 'Another week together' });
+  let alerts: jest.SpyInstance;
+  let share: jest.SpyInstance;
+  const choose = async (text: string) => {
+    fireEvent.press(restart()!);
+    const options = alerts.mock.calls.at(-1)?.[2] as { text: string; onPress?: () => void }[];
+    await act(async () => { options.find(option => option.text === text)?.onPress?.(); });
+  };
+
+  beforeEach(() => {
+    alerts = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  });
+  afterEach(() => { alerts.mockRestore(); share.mockRestore(); });
+
+  it('keeps the result on Home and shares the code of a new week, only after a confirmation', async () => {
+    mockChallenges = [week('Morning Movers', -1)];
+    mockCreateTeam.mockResolvedValue({ error: null, challenge: { name: 'Morning Movers', invite_code: 'NEWCODENEWCO' } });
+    renderScreen(<HomeScreen />);
+    expect(screen.getByText('Morning Movers')).toBeTruthy();
+    expect(screen.getByText('Week ended')).toBeTruthy();
+    expect(screen.queryByText('Invite a friend')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Log workout' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Log team workout' })).toBeNull();
+
+    await choose('Cancel');
+    expect(mockCreateTeam).not.toHaveBeenCalled();
+    await choose('Start new week');
+    expect(mockCreateTeam.mock.calls).toEqual([['Morning Movers', day(0)]]);
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(share.mock.calls[0][0].message).toContain('NEWCODENEWCO');
+  });
+
+  it('sends a friend who already has a code to the join button instead of starting a second week', async () => {
+    mockChallenges = [week('Morning Movers', -1)];
+    renderScreen(<HomeScreen />);
+    await choose('I have a code');
+    expect(mockNavigate).toHaveBeenLastCalledWith('Challenges');
+    expect(mockCreateTeam).not.toHaveBeenCalled();
+  });
+
+  it('starts one week when the button is pressed again before the first is ready', async () => {
+    mockChallenges = [week('Morning Movers', -1)];
+    let finish = (_result: unknown) => {};
+    mockCreateTeam.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    renderScreen(<HomeScreen />);
+    await choose('Start new week');
+    fireEvent.press(screen.getByRole('button', { name: 'Starting...' }));
+    expect(alerts).toHaveBeenCalledTimes(1);
+    await act(async () => { finish({ error: 'Could not create', challenge: null }); });
+    expect(mockCreateTeam).toHaveBeenCalledTimes(1);
+    expect(alerts).toHaveBeenLastCalledWith('Could not start another week', 'Could not create');
+    expect(share).not.toHaveBeenCalled();
+    expect(restart()).toBeTruthy();
+  });
+
+  it('stays for seven days, only for a pair, and gives way to a newer week', () => {
+    mockChallenges = [week('Seven', -7)];
+    const { rerender } = renderScreen(<HomeScreen />);
+    expect(restart()).toBeTruthy();
+    for (const challenges of [
+      [week('Eight', -8)],
+      [week('Alone', -1, { participant_count: 1 })],
+      [week('Old', -1), week('Now', 6, { participant_count: 1 })],
+      [week('Old', -1), week('Tomorrow', 7, { participant_count: 1 })],
+    ]) {
+      mockChallenges = challenges;
+      rerender(<HomeScreen />);
+      expect(restart()).toBeNull();
+    }
+    mockChallenges = [week('Old', -1), week('Now', 6, { participant_count: 1 })];
+    rerender(<HomeScreen />);
+    expect(screen.getByText('Now')).toBeTruthy();
+    expect(screen.queryByText('Old')).toBeNull();
+  });
+
+  it('keeps the free hosting limit', async () => {
+    mockChallenges = [week('Morning Movers', -1),
+      ...['a', 'b'].map(id => week(id, 6, { cooperative_goal_days: null }))];
+    renderScreen(<HomeScreen />);
+    fireEvent.press(screen.getByText('Go Pro'));
+    expect(screen.queryByText(/You can host 2/)).toBeNull();
+    await choose('Start new week');
+    expect(mockCreateTeam).not.toHaveBeenCalled();
+    expect(screen.getByText('You can host 2 active or upcoming challenges on the free plan.')).toBeTruthy();
+  });
 });
 
 it('sends a preset from the signed-in feed and hides legacy free text', async () => {
