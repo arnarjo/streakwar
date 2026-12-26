@@ -45,9 +45,9 @@ serve(async (req) => {
   const senderName = sender?.full_name ?? sender?.username ?? 'Someone';
   const notifBody = emoji
     ? `${senderName} sent you ${emoji}`
-    : `${senderName} is cheering you on! ðŸ’ª`;
+    : `${senderName} is cheering you on! 💪`;
 
-  const message = emoji ? `${senderName} sent you ${emoji}` : `Get moving! ðŸ’ª`;
+  const message = emoji ? `${senderName} sent you ${emoji}` : `Get moving! 💪`;
 
   const { error: insertError } = await supabase.from('nudges').insert({ sender_id, receiver_id, message, emoji });
   if (insertError) {
@@ -69,7 +69,7 @@ serve(async (req) => {
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({
         to: receiverToken.push_token,
-        title: emoji ? `${emoji} Reaction` : 'ðŸ’ª Nudge!',
+        title: emoji ? `${emoji} Reaction` : '💪 Nudge!',
         body: notifBody,
         data: { type: 'nudge' },
         sound: 'default',
