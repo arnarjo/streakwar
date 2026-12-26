@@ -13,16 +13,21 @@ type Props = {
   onLog?: () => void;
   onInvite?: () => void;
   onOpen?: () => void;
+  /** Set once the week has ended. */
+  onRestart?: () => void;
+  restarting?: boolean;
   onRetry: () => void;
 };
 
-export function CooperativeGoalCard({ name, players, userId, goal, error, checkedInToday, onLog, onInvite, onOpen, onRetry }: Props) {
+export function CooperativeGoalCard({ name, players, userId, goal, error, checkedInToday, onLog, onInvite, onOpen, onRestart, restarting, onRetry }: Props) {
   const ordered = [...(players ?? [])].sort((a, b) => Number(b.user_id === userId) - Number(a.user_id === userId));
   const waitingForFriend = ordered.length === 1;
   const complete = ordered.length === 2 && ordered.every(player => (player.active_days ?? 0) >= goal);
+  // The server hides the day count of someone you blocked or who blocked you.
+  const blocked = ordered.some(player => player.active_days === null);
   return (
     <View style={s.card}>
-      <Text style={s.kicker}>{complete ? 'Goal reached together' : 'Weekly goal'}</Text>
+      <Text style={s.kicker}>{complete ? 'Goal reached together' : onRestart ? 'Week ended' : 'Weekly goal'}</Text>
       {!!name && <Text style={s.title} accessibilityRole="header">{name}</Text>}
       <Text style={s.hint}>{goal} active days each</Text>
       {ordered.map(player => {
@@ -55,6 +60,12 @@ export function CooperativeGoalCard({ name, players, userId, goal, error, checke
       {!!onLog && (
         <TouchableOpacity style={s.primary} onPress={onLog} accessibilityRole="button">
           <Text style={s.primaryText}>{checkedInToday ? 'Log another workout' : 'Log team workout'}</Text>
+        </TouchableOpacity>
+      )}
+      {!!onRestart && !blocked && (
+        <TouchableOpacity style={[s.primary, restarting && { opacity: 0.5 }]} onPress={onRestart} disabled={restarting}
+          accessibilityRole="button" accessibilityState={{ disabled: !!restarting }}>
+          <Text style={s.primaryText}>{restarting ? 'Starting...' : 'Another week together'}</Text>
         </TouchableOpacity>
       )}
       {((waitingForFriend && !!onInvite) || !!onOpen) && (

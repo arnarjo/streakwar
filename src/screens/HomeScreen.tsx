@@ -1,7 +1,7 @@
 import React, { useEffect, useCallback } from 'react';
 import {
   View, Text, StyleSheet, FlatList, RefreshControl,
-  TouchableOpacity, StatusBar, Share, Platform, DeviceEventEmitter,
+  TouchableOpacity, StatusBar, Share, Platform, DeviceEventEmitter, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -46,6 +46,7 @@ import { C, F } from '../theme';
 
 const ACTIVITY_PAGE_SIZE = 5;
 const DAY_MS = 86_400_000;
+const RESTART_DAYS = 7;
 
 export default function HomeScreen() {
   const { profile, refreshProfile } = useAuth();
@@ -56,13 +57,13 @@ export default function HomeScreen() {
   const synced = useWorkoutFeed(profile?.id ?? '', { syncedThrough: dayHistory[dayHistory.length - 1] ?? null });
   const fetchSynced = synced.fetchFeed;
   const earlierDay = synced.earlierDay;
-  const { myChallenges, refresh: refreshChallenges } = useFitnessChallenges(profile?.id ?? '');
+  const { myChallenges, refresh: refreshChallenges, createCooperativeChallenge } = useFitnessChallenges(profile?.id ?? '');
   const { streak, frozenToday, freezeOffer, freezeStreak, refreshStreak } = useStreaks(profile?.id ?? '', {
     loadOnMount: false, withFreezeOffers: true,
   });
   const { today, activity, error: progressError, refresh: refreshProgress } = useDailyStreakProgress(profile?.id ?? '', refreshStreak);
-  const { isPro, isAlphaPro, billingAvailable, offering, purchase, restore } = usePremium(profile?.id ?? '');
-  const [upgradeVisible, setUpgradeVisible] = React.useState(false);
+  const { isPro, isAlphaPro, billingAvailable, offering, purchase, restore, FREE_MAX_CHALLENGES } = usePremium(profile?.id ?? '');
+  const [upgradeFor, setUpgradeFor] = React.useState<'pro' | 'hosting' | null>(null);
   const shownRecovery = React.useRef<string | null>(null);
   const openFreeze = useCallback(() => {
     if (freezeOffer) promptStreakFreeze(freezeOffer, () => freezeStreak(freezeOffer));
@@ -172,7 +173,12 @@ export default function HomeScreen() {
     !!c.cooperative_goal_days && c.status !== 'completed' && c.start_date <= today && today <= c.end_date
   );
   const cooperativeGoal = cooperative?.cooperative_goal_days;
-  const goalProgress = useCooperativeProgress(cooperative?.id, profile?.id, today);
+  // The latest Together week stays on Home after it ends, so the pair can start another one.
+  const latestTeam = myChallenges.filter(c => !!c.cooperative_goal_days).sort((a, b) => b.end_date.localeCompare(a.end_date))[0];
+  const ended = !cooperative && latestTeam?.participant_count === 2 && latestTeam.end_date < today
+    && latestTeam.end_date >= toLocalDate(subDays(now, RESTART_DAYS)) ? latestTeam : undefined;
+  const shownTeam = cooperative ?? ended;
+  const goalProgress = useCooperativeProgress(shownTeam?.id, profile?.id, today);
   const refreshGoal = goalProgress.refresh;
   const team = cooperative && cooperativeGoal ? {
     checkedInToday: goalProgress.checkedInToday === true,
@@ -184,11 +190,42 @@ export default function HomeScreen() {
     onOpen: () => navigation.navigate('ChallengeDetail', { challengeId: cooperative.id, challengeName: cooperative.name }),
   } : undefined;
 
+  const [startingWeek, setStartingWeek] = React.useState(false);
+  const atHostLimit = !isPro && myChallenges.filter(c => c.created_by === profile?.id
+    && (c.status === 'active' || c.status === 'upcoming') && c.end_date >= today).length >= FREE_MAX_CHALLENGES;
+  async function startAnotherWeek(name: string) {
+    if (startingWeek) return;
+    setStartingWeek(true);
+    let created: Awaited<ReturnType<typeof createCooperativeChallenge>>;
+    try {
+      created = await createCooperativeChallenge(name, toLocalDate(new Date()));
+    } catch {
+      Alert.alert('Creation unconfirmed', 'Check your challenges before trying again.');
+      return;
+    } finally {
+      setStartingWeek(false);
+    }
+    if (created.error || !created.challenge?.invite_code) {
+      Alert.alert('Could not start another week', created.error ?? 'No invite code was returned.');
+      return;
+    }
+    await Share.share({ message: formatChallengeInvite(created.challenge.name, created.challenge.invite_code) });
+  }
+  // Both friends see this button. Asking about a code first keeps them from starting two separate weeks.
+  function confirmAnotherWeek(name: string) {
+    Alert.alert('Another week together?',
+      'You’ll get a new invite code to send to your friend. If your friend already sent you a code, join with that one instead.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'I have a code', onPress: () => navigation.navigate('Challenges') },
+        { text: 'Start new week', onPress: () => { if (atHostLimit) setUpgradeFor('hosting'); else void startAnotherWeek(name); } },
+      ]);
+  }
+
   const onRefresh = useCallback(async () => {
     await Promise.all([fetchFeed(), fetchSynced(), refreshChallenges(), fetchWeekly(), fetchMilestones(), refreshProfile(), refreshGoal(), refreshProgress()]);
   }, [fetchFeed, fetchSynced, refreshChallenges, fetchWeekly, fetchMilestones, refreshProfile, refreshGoal, refreshProgress]);
 
-  const activeChallenges = myChallenges.filter(c => c.status === 'active' && c.id !== cooperative?.id).slice(0, 3);
+  const activeChallenges = myChallenges.filter(c => c.status === 'active' && c.id !== shownTeam?.id).slice(0, 3);
   const renderWorkout = (post: WorkoutPost, actions: typeof social) => (
     <WorkoutPostCard post={post} compact currentUserId={profile?.id}
       onReact={actions.toggleReaction} onFetchComments={actions.fetchComments} onAddComment={actions.addComment}
@@ -229,23 +266,26 @@ export default function HomeScreen() {
             <Text style={s.streakActionTitle} accessible={false}>›</Text>
           </TouchableOpacity>
         )}
-        {team && cooperative && cooperativeGoal && (
+        {!!shownTeam?.cooperative_goal_days && (
           <View style={s.teamGoal}>
             <CooperativeGoalCard
-              name={cooperative.name}
+              name={shownTeam.name}
               players={goalProgress.players}
               error={goalProgress.error}
               userId={profile?.id ?? ''}
-              goal={cooperativeGoal}
+              goal={shownTeam.cooperative_goal_days}
               onRetry={goalProgress.refresh}
-              onOpen={!team.checkedInToday && !team.personalGoalComplete ? team.onOpen : undefined}
-              onInvite={() => Share.share({ message: formatChallengeInvite(cooperative.name, cooperative.invite_code) })}
+              onOpen={!team?.checkedInToday && !team?.personalGoalComplete
+                ? () => navigation.navigate('ChallengeDetail', { challengeId: shownTeam.id, challengeName: shownTeam.name }) : undefined}
+              onInvite={ended ? undefined : () => Share.share({ message: formatChallengeInvite(shownTeam.name, shownTeam.invite_code) })}
+              onRestart={ended ? () => confirmAnotherWeek(ended.name) : undefined}
+              restarting={startingWeek}
             />
           </View>
         )}
       </HomeWelcome>
       {!isPro && (
-        <TouchableOpacity style={[s.streakAction, s.proAction]} onPress={() => setUpgradeVisible(true)} accessibilityRole="button">
+        <TouchableOpacity style={[s.streakAction, s.proAction]} onPress={() => setUpgradeFor('pro')} accessibilityRole="button">
           <View style={s.streakActionCopy}>
             <Text style={[s.streakActionTitle, s.proActionText]}>{billingAvailable ? 'Go Pro' : 'About Pro'}</Text>
             <Text style={[s.streakActionCaption, s.proActionText]}>Protect your streak and host bigger challenges</Text>
@@ -253,9 +293,10 @@ export default function HomeScreen() {
           <Text style={s.streakActionTitle} accessible={false}>›</Text>
         </TouchableOpacity>
       )}
-      {upgradeVisible && (
-        <UpgradeModal visible onClose={() => setUpgradeVisible(false)} offering={offering}
-          isAlphaPro={isAlphaPro} billingAvailable={billingAvailable} onPurchase={purchase} onRestore={restore} />
+      {upgradeFor && (
+        <UpgradeModal visible onClose={() => setUpgradeFor(null)} offering={offering}
+          isAlphaPro={isAlphaPro} billingAvailable={billingAvailable} onPurchase={purchase} onRestore={restore}
+          reason={upgradeFor === 'hosting' ? `You can host ${FREE_MAX_CHALLENGES} active or upcoming challenges on the free plan.` : undefined} />
       )}
       <View style={s.quickLinks}>
         <TouchableOpacity
